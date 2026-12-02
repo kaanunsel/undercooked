@@ -79,6 +79,8 @@ flowchart TB
 
 Shows explicit `ServerSocket.accept()` thread creation (`lecture4-2.pdf`), newline-delimited TCP JSON messages, `RoomRegistry` mutual exclusion, and Java Monitor coordination waking room worker threads.
 
+The accept loop assigns each player ID before starting the corresponding handler. The counter belongs to the accept thread.
+
 ```mermaid
 sequenceDiagram
     autonumber

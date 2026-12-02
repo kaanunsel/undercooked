@@ -7,7 +7,6 @@ import java.net.SocketException;
 import java.util.ArrayList;
 import java.util.List;
 import undercooked.concurrency.BinarySemaphore;
-import undercooked.concurrency.HWMutex;
 import undercooked.game.RoomRegistry;
 
 /**
@@ -20,7 +19,7 @@ public class UndercookedServer {
     private final int requestedPort;
     private final RoomRegistry roomRegistry = new RoomRegistry();
 
-    private final HWMutex idMutex = new HWMutex();
+    // Only the accept loop assigns IDs, before starting each handler.
     private int nextClientId = 1;
 
     private final BinarySemaphore clientsMutex = new BinarySemaphore(true);
@@ -52,7 +51,7 @@ public class UndercookedServer {
         while (running) {
             try {
                 Socket connectionSocket = welcomeSocket.accept();
-                String playerId = nextPlayerId();
+                String playerId = "p" + nextClientId++;
                 ClientConnection conn = new ClientConnection(playerId, connectionSocket);
 
                 clientsMutex.P();
@@ -120,14 +119,5 @@ public class UndercookedServer {
 
     public RoomRegistry getRoomRegistry() {
         return roomRegistry;
-    }
-
-    private String nextPlayerId() {
-        idMutex.requestCS(0);
-        try {
-            return "p" + (nextClientId++);
-        } finally {
-            idMutex.releaseCS(0);
-        }
     }
 }

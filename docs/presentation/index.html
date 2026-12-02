@@ -1415,7 +1415,7 @@
 <span class="hl">  <span class="kw">this</span>.welcomeSocket = <span class="kw">new</span> <span class="ty">ServerSocket</span>(requestedPort); <span class="cm">// :6789</span></span>
   <span class="kw">while</span> (running) {
 <span class="hl">    <span class="ty">Socket</span> sock = welcomeSocket.<span class="fn">accept</span>(); <span class="cm">// blocks until SYN</span></span>
-    <span class="ty">ClientConnection</span> conn = <span class="kw">new</span> <span class="ty">ClientConnection</span>(id, sock);
+    <span class="ty">ClientConnection</span> conn = <span class="kw">new</span> <span class="ty">ClientConnection</span>(<span class="str">"p"</span> + nextClientId++, sock);
     clientsMutex.<span class="fn">P</span>();
     <span class="kw">try</span> { activeClients.<span class="fn">add</span>(conn); } <span class="kw">finally</span> { clientsMutex.<span class="fn">V</span>(); }
     <span class="cm">// Explicit java.lang.Thread per client (no thread pool)</span>
@@ -1694,14 +1694,14 @@ writer = <span class="kw">new</span> <span class="ty">BufferedWriter</span>(<spa
               <td><strong>C10</strong></td>
               <td>Global Room Create / Join</td>
               <td>Seat overflow / duplicate room code</td>
-              <td><code>RoomRegistry</code> + <code>BinarySemaphore</code> &amp; <code>HWMutex</code></td>
-              <td><code>lecture2</code> p.41, <code>lec3</code></td>
+              <td><code>RoomRegistry</code> + <code>BinarySemaphore</code></td>
+              <td><code>lecture3</code> p.9, 11</td>
             </tr>
           </tbody>
         </table>
         <div style="margin-top:12px;display:flex;gap:12px;align-items:center;font-size:12.5px;color:var(--ink-soft);">
           <span class="tag ochre">Also Implemented &amp; Stress-Tested</span>
-          <span><code>PetersonLock</code> (2-thread software mutex), <code>TestAndSet</code> / <code>HWMutex</code> (ID generation), <code>ListQueue&lt;T&gt;</code> (Java Monitor queue), and <code>LamportClock</code> (<code>lecture5-2</code> / <code>lecture10</code> monotonic snapshot ordering).</span>
+          <span><code>PetersonLock</code> (2-thread software mutex), <code>TestAndSet</code> / <code>HWMutex</code> (mutual-exclusion demo), <code>ListQueue&lt;T&gt;</code> (Java Monitor queue), and <code>LamportClock</code> (<code>lecture5-2</code> / <code>lecture10</code> monotonic snapshot ordering).</span>
         </div>
       </div>
       <div class="slide-foot">

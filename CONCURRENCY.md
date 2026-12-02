@@ -16,7 +16,7 @@ All primitives live in `server/src/undercooked/concurrency/` and mirror Vijay Ga
 | `Lock` (`requestCS`, `releaseCS`) | `lecture2.pdf` p.16 | Interface for software/HW mutexes | Implemented by `PetersonLock`, `BakeryLock`, `HWMutex` |
 | `PetersonLock` | `lecture2.pdf` p.21 | 2-thread software mutex (`wantCS[]`, `turn`) with `volatile` holders | Unit/stress-tested; optional 2-thread room handoff |
 | `BakeryLock` | `lecture2.pdf` p.31–33 | N-thread Lamport's Bakery (`choosing[]`, `number[]`, periodic reset) | Per-station mutual exclusion (Chopping Boards, Stoves, Counters) |
-| `TestAndSet` / `HWMutex` | `lecture2.pdf` p.41 | Synchronized `testAndSet(int)` spin mutex | Stress-tested & used for lightweight ID/sequence generator |
+| `TestAndSet` / `HWMutex` | `lecture2.pdf` p.41 | Synchronized `testAndSet(int)` spin mutex | Course implementation and mutual-exclusion stress test only. Contenders can starve. |
 | `BinarySemaphore` | `lecture3` p.9, 11 | `synchronized` + `while (!value) myWait(this)` + `notifyAll()` | Mutual exclusion for `RoomRegistry`, `OrderBoard`, `BoundedBuffer` |
 | `CountingSemaphore` | `lecture3` p.10, 12 | `synchronized` + `while (value == 0) myWait(this)` + `notifyAll()` | `BoundedBuffer` (`emptySlots`/`filledSlots`), Clean/Dirty Plate Pools |
 | `BoundedBuffer<T>` | `lecture3` p.15–20 | Circular array + `CountingSemaphore` (`isFull`, `isEmpty`) + `BinarySemaphore` (`mutex`) | `BroadcastQueue` (MPSC event fan-out) & `OrderBoard` capacity gating |
@@ -25,7 +25,7 @@ All primitives live in `server/src/undercooked/concurrency/` and mirror Vijay Ga
 | `LamportClock` | `lecture5-2.pdf`, `lecture10.pdf` | Monotonic logical timestamp per room | Total ordering of state broadcasts & event logs |
 
 > **Java Memory Model (JMM) Note on Software Locks (`PetersonLock`, `BakeryLock`)**:
-> On real multi-core CPUs (such as the GCP VM), plain `int[]`/`boolean[]` array elements are not `volatile` in Java, so the JIT compiler can cache reads in registers and cause infinite spins or stale reads. Without touching `java.util.concurrent.atomic`, we wrap each array slot in a tiny inner class (`class VolatileInt { volatile int value; }`, `class VolatileBool { volatile boolean value; }`) and invoke `Thread.yield()` inside spin loops. This preserves the textbook algorithm line-for-line while guaranteeing JMM happens-before visibility and preventing CPU starvation.
+> On real multi-core CPUs (such as the GCP VM), plain `int[]`/`boolean[]` array elements are not `volatile` in Java, so the JIT compiler can cache reads in registers and cause infinite spins or stale reads. Without touching `java.util.concurrent.atomic`, we wrap each array slot in a tiny inner class (`class VolatileInt { volatile int value; }`, `class VolatileBool { volatile boolean value; }`) and invoke `Thread.yield()` inside spin loops. Volatile fields provide visibility. Yielding is a scheduling hint.
 
 ---
 
@@ -36,6 +36,7 @@ All primitives live in `server/src/undercooked/concurrency/` and mirror Vijay Ga
 - **Hazard**: A single-threaded `ServerSocket` loop (`lecture4-2.pdf` slide 49) blocks on one client's `readLine()` and freezes all other players.
 - **CMPE 436 Solution**:
   - Main accept thread listens on `new ServerSocket(6789)`.
+  - The accept thread is the sole owner of the player ID counter. It assigns an ID before starting the handler, which receives the ID through its `ClientConnection`.
   - On each `Socket conn = welcomeSocket.accept()`, explicitly spawns `new ClientHandlerThread(conn, server).start()` (`extends Thread`, no `ExecutorService`).
   - Each active `Room` explicitly spawns 4 dedicated worker threads:
     1. `GameTickThread` (20 Hz simulation: stove cooking/burning timers, order countdowns, movement integration).
@@ -235,4 +236,5 @@ All concurrency primitives, gameplay race conditions, and raw TCP networking are
    - `PlatePool` + `DishwasherThread` across `160` served dishes → `cleanPlates == 4/4` conserved.
 6. **`TcpLoadTest`** (`server/src/undercooked/tests/TcpLoadTest.java`) — **PASSED ✅**:
    - `8` concurrent raw TCP `Socket` clients across `2` rooms → lobby, start, concurrent `MOVE`/`INTERACT`/`CHOP`, monotonically ordered `STATE_SNAPSHOT`s, `0` leaked connections on disconnect.
+   - In a separate OpenJDK 21 loopback check, `32` simultaneous TCP clients received distinct IDs from `p1` through `p32`.
    - A separate OpenJDK 21 loopback check had two threads call `sendLine()` on the same connection. All `4,000` JSON lines arrived intact and in per-sender order, including UTF-8 payloads larger than the writer buffer.
