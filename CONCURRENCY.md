@@ -262,6 +262,25 @@ All concurrency primitives, gameplay race conditions, and raw TCP networking are
    - **Starvation-freedom.** Queue waiters in a known order behind a held lock or empty resource. Verify admission order for both semaphores, `BoundedBuffer`, alternating readers and writers, `ListQueue` consumers, and the test-only `HWMutex`. Verify that `tryP()` and `tryDeposit()` cannot overtake registered waiters.
    - **Broadcast order.** On a real TCP connection, verify `GAME_START` precedes gameplay frames and that observed broadcast sequence numbers increase.
 
+### Four chefs, one counter, four plates
+
+`ConcurrencyGuaranteesTest.testFourChefPlateRelay` starts one room with four player connections. In each of 100 rounds, all four chefs take plates, then all try to deposit theirs on one counter. The one empty-handed chef retrieves the counter plate while the other three return theirs to the dispenser. The last chef returns the fourth plate. Each round starts from the state left by the previous one.
+
+A monitor opens each phase once the four player threads and the test tick have arrived. The player threads call the real room movement and interaction methods. The test schedules one simulation tick alongside them (the scheduler decides who runs first), then another after joining all four. It reads both snapshots from all four loopback TCP sockets. On every snapshot, it checks four distinct chef identities, counts empty plates in hands, on the counter and in the dispenser, requires the sum to equal four and verifies zero plates are washing. At each phase boundary it also checks the expected split. Each socket must receive increasing sequence numbers, and all four copies of a snapshot must match exactly.
+
+Three full suite runs in separate OpenJDK 21 JVMs produced these observations. Run `make -C server test` to reproduce one trial.
+
+| Observed check | Run 1 | Run 2 | Run 3 |
+|---|---:|---:|---:|
+| Rounds finishing with four clean plates and empty hands | 100/100 | 100/100 | 100/100 |
+| Snapshots conserving all four plates | 800/800 | 800/800 | 800/800 |
+| Four-client snapshot sets with identical contents | 800/800 | 800/800 | 800/800 |
+| Separate stove race rounds with exactly one pickup | 400/400 | 400/400 | 400/400 |
+| Separate four-delivery races with exactly one match | 300/300 | 300/300 | 300/300 |
+| Separate delivery-versus-expiry races (served / expired) | 99 / 101 | 94 / 106 | 100 / 100 |
+
+The relay checked 2,400 room snapshots, each delivered to four sockets (9,600 client copies). Input calls run in-process and output travels over local TCP. The separate `TcpLoadTest` also sends input over TCP. These runs measure correctness under the tested schedules.
+
 ### Assumptions for the three properties
 
 - Mutual exclusion assumes correct acquisition/release pairing and one active caller per Bakery or Peterson slot. Software-lock ticket digits are immutable once published.

@@ -1,0 +1,850 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Undercooked — Concurrent and Distributed Programming</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+<style>
+
+  :root {
+    --paper: #f7f5f0; --ink: #14161a; --muted: #4b505c; --line: #d9d3c7;
+    --terracotta: #b74333; --teal: #206963; --ochre: #865b11;
+    --font-display: "Space Grotesk", system-ui, sans-serif;
+    --font-body: "Inter", system-ui, sans-serif;
+    --font-mono: "JetBrains Mono", monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { width:100%; height:100%; margin:0; overflow:hidden; background:#101216; }
+  body { font-family:var(--font-body); color:var(--ink); }
+  #stage { position:fixed; inset:0; display:grid; place-items:center; overflow:hidden; }
+  #deck { position:relative; width:1280px; height:720px; transform-origin:center; }
+  .slide { position:absolute; inset:0; display:none; flex-direction:column; gap:26px;
+    width:1280px; height:720px; padding:44px 58px 53px; overflow:hidden; background:var(--paper); }
+  .slide.active { display:flex; }
+  .slide.dark { background:#14161a; color:#f7f5f0; }
+  h1, h2, h3, p, figure, pre, ol { margin:0; }
+  h1, h2, h3 { font-family:var(--font-display); }
+  h1 { font-size:102px; line-height:1; letter-spacing:-.055em; }
+  h2 { font-size:55px; line-height:1.04; letter-spacing:-.045em; }
+  h3 { font-size:29px; line-height:1.12; letter-spacing:-.025em; }
+  p, li { font-size:23px; line-height:1.38; color:var(--muted); }
+  .dark p, .dark li { color:#d1d5db; }
+  a { color:inherit; text-decoration-color:var(--teal); text-underline-offset:3px; }
+  code { font-family:var(--font-mono); font-size:.84em; }
+  footer { position:absolute; left:0; right:0; bottom:21px; text-align:center;
+    font:500 15px var(--font-mono); color:#555a65; }
+  .dark footer { color:#a4aab4; }
+  .lead { font-size:30px; line-height:1.32; max-width:1000px; }
+  .under { font-size:19px; line-height:1.38; }
+  .grow { flex:1; min-height:0; }
+  .title-layout { flex:1; display:grid; grid-template-columns: 1.4fr .9fr; align-items:center; gap:56px; }
+  .title-layout .lead { margin-top:23px; }
+  .course { margin-top:35px; font-size:18px; }
+  .title-rule { border-left:4px solid #ed7868; padding:10px 0 12px 28px; }
+  .title-rule strong { font:700 48px/1.06 var(--font-display); color:#f4b3a9; }
+  .title-rule p { margin-top:17px; }
+  .two { display:grid; grid-template-columns:minmax(325px,.82fr) minmax(0,1.18fr); gap:40px; }
+  .three { display:grid; grid-template-columns:repeat(3,1fr); gap:32px; align-items:center; }
+  .three article { min-height:180px; border-top:4px solid var(--terracotta); padding-top:20px; }
+  .three article:nth-child(2) { border-color:var(--teal); }
+  .three article:nth-child(3) { border-color:var(--ochre); }
+  .three h3, .feature-list h3 { margin-bottom:9px; }
+  .feature-list { display:grid; align-content:center; gap:25px; }
+  .feature-list > div { padding:0 0 18px; border-bottom:1px solid var(--line); }
+  .feature-list > div:last-child { padding-bottom:0; border:0; }
+  .dark .feature-list > div { border-color:#444a55; }
+  .game-layout { display:grid; grid-template-columns:1.45fr 1fr; gap:24px; align-items:start; }
+  .game-preview img { display:block; width:100%; height:auto; border-radius:8px; }
+  .game-flow { display:flex; align-items:center; justify-content:space-between; gap:8px;
+    background:#e5efeb; margin-top:14px; padding:13px 16px; color:#174f4a; font-size:19px; }
+  .game-flow span { color:#4b706b; }
+  .recipe-summary { font-size:17px; }
+  .recipe-summary th, .recipe-summary td { padding:12px 11px; }
+  .recipe-summary span { display:block; margin-top:3px; color:var(--muted); font-size:15px; font-weight:400; }
+  .recipe-summary td { white-space:nowrap; }
+  .recipe-penalties { font-size:17px; margin-top:15px; }
+  table { width:100%; border-collapse:collapse; font-size:22px; text-align:left; }
+  th, td { padding:11px 15px; border-bottom:1px solid var(--line); text-align:left; vertical-align:middle; }
+  thead th { background:#e9e4da; color:#424751; font-size:16px; }
+  tbody th { font-weight:650; }
+  .map { font-size:18px; table-layout:fixed; }
+  .map th, .map td { padding:7px 12px; }
+  .map th:first-child { width:23%; }
+  .map th:nth-child(2) { width:34%; }
+  .workloads th:first-child, .results th:first-child { width:26%; }
+  .workloads th:nth-child(2) { width:35%; }
+  .architecture { flex:1; display:grid; grid-template-columns:1fr 140px 1fr 140px 1fr;
+    grid-template-rows:1fr 70px 1fr; align-items:stretch; }
+  .arch-box { display:grid; align-content:center; gap:12px; padding:18px;
+    background:#fffdfa; border:1px solid var(--line); border-left:4px solid var(--terracotta); }
+  .arch-box p { font-size:20px; }
+  .server-box { border-left-color:var(--teal); background:#e5efeb; }
+  .edge { display:grid; place-content:center; text-align:center; gap:0; color:var(--teal); }
+  .edge span { font-size:16px; font-weight:650; }
+  .edge b, .return-edge { font-size:47px; line-height:1; color:var(--teal); }
+  .return-edge { grid-row:2; grid-column:5; display:grid; place-content:center; }
+  .architecture > :nth-child(n+7) { grid-row:3; }
+  .code-stack, .aside-code { display:flex; flex-direction:column; justify-content:center; gap:14px; min-width:0; }
+  .step { display:flex; align-items:center; gap:13px; color:var(--ink); font-size:23px; }
+  .step b { display:grid; place-content:center; border-radius:50%; width:33px; height:33px;
+    flex:none; background:#e5efeb; color:#174f4a; font:700 18px var(--font-mono); }
+  .source, .terminal { background:#171b22; color:#f0f2f5; border-radius:8px; overflow:hidden; }
+  .source figcaption { display:grid; gap:6px; padding:12px 16px;
+    background:#232933; color:#e6e9ee; font:500 16px/1.3 var(--font-mono); }
+  .source figcaption a { font-size:14px; color:#aebbd0; overflow-wrap:anywhere; text-decoration-color:#79ad9d; }
+  pre { font:500 17px/1.4 var(--font-mono); tab-size:4; font-variant-ligatures:none; }
+  .source pre { padding:15px 17px; white-space:pre-wrap; overflow-wrap:normal; }
+  .terminal { padding:18px 19px; white-space:pre-wrap; overflow-wrap:anywhere; }
+  .key-line { background:#26413e; color:#dcf3ed; }
+  .aside-code p { font-size:20px; }
+  .steps { padding-left:30px; display:grid; gap:12px; }
+  .steps li { padding-left:7px; }
+  .recorded { display:grid; gap:9px; }
+  .recorded p { font-size:19px; }
+  .dark .terminal { background:#20252e; color:#c9eee4; font-size:19px; }
+
+  #hud-controls {
+    position: fixed;
+    bottom: 8px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    z-index: 100;
+    background: rgba(20, 22, 26, 0.9);
+    border: 1px solid #2E3440;
+    border-radius: 6px;
+    padding: 4px 8px;
+    color: #E2E6EE;
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    opacity: 0;
+    transition: opacity 0.2s ease;
+  }
+
+  #hud-controls:hover, #hud-controls:focus-within {
+    opacity: 1;
+  }
+
+  #hud-controls button {
+    background: transparent;
+    border: 1px solid transparent;
+    color: #D0D5DF;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    padding: 4px 8px;
+    border-radius: 4px;
+    cursor: pointer;
+  }
+
+  #hud-controls button:hover {
+    background: #2B313E;
+    color: #FFFFFF;
+  }
+
+  /* Speaker notes drawer */
+  #notes-drawer {
+    position: fixed;
+    bottom: 58px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(860px, 92vw);
+    background: #14161A;
+    border: 1px solid #353B48;
+    border-radius: 8px;
+    padding: 14px 18px;
+    color: #E5E8EF;
+    font-size: 13.5px;
+    line-height: 1.5;
+    z-index: 110;
+    display: none;
+  }
+
+  #notes-drawer.open { display: block; }
+  #notes-drawer .notes-lbl {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: #F07B68;
+    margin-bottom: 6px;
+  }
+
+  /* Grid overview modal */
+  #overview {
+    position: fixed;
+    inset: 0;
+    background: rgba(13, 15, 18, 0.96);
+    z-index: 200;
+    padding: 36px 48px;
+    overflow-y: auto;
+    display: none;
+  }
+
+  #overview.open { display: block; }
+
+  .ov-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 24px;
+    color: #F4F2EC;
+    font-family: var(--font-display);
+  }
+
+  .ov-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 16px;
+  }
+
+  .ov-item {
+    background: #1B1F27;
+    border: 1px solid #2E3442;
+    border-radius: 6px;
+    padding: 14px 16px;
+    cursor: pointer;
+    transition: border-color 0.15s ease;
+  }
+
+  .ov-item:hover, .ov-item.current {
+    border-color: var(--terracotta);
+  }
+
+  .ov-num {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--terracotta);
+    margin-bottom: 6px;
+  }
+
+  .ov-title {
+    font-family: var(--font-display);
+    font-size: 15px;
+    font-weight: 600;
+    color: #F4F2EC;
+    line-height: 1.3;
+  }
+
+
+  #hud-controls { left:auto; right:8px; transform:none; }
+
+  @page { size:1280px 720px; margin:0; }
+  @media print {
+    html, body { width:1280px; height:auto; background:#fff; overflow:visible; print-color-adjust:exact; -webkit-print-color-adjust:exact; }
+    #stage, #deck { position:static; display:block; height:auto; overflow:visible; transform:none!important; }
+    .slide { position:relative; display:flex!important; break-after:page; }
+    .slide:last-child { break-after:auto; }
+    #hud-controls, #notes-drawer, #overview { display:none!important; }
+  }
+  .lesson {gap:20px}
+  .lesson h2 {font-size:48px}
+  .intro {font-size:25px; max-width:1120px}
+  .pair,.focus {display:grid; gap:24px; align-items:start}
+  .pair {grid-template-columns:1fr 1fr}
+  .focus {grid-template-columns:minmax(0,1.65fr) minmax(0,1fr)}
+  .pair > div,.focus > * {min-width:0}
+  .lesson .source pre {font-size:16px;line-height:1.34;overflow-wrap:anywhere}
+  .pair p,.explain p {font-size:21px;line-height:1.32;margin-top:12px}
+  .explain h3 {font-size:26px}
+  .explain h3:not(:first-child) {margin-top:25px}
+  .checks td,.checks th {padding:16px;vertical-align:top}
+  .checks th:first-child {width:19%}
+  .checks th:nth-child(2) {width:41%}
+  html, body, #overview { background:var(--paper); }
+  .title-rule strong { color:#984a38; }
+  .source,.terminal {background:#f1f3ed;color:#1e3c36;box-shadow:inset 0 0 0 1px #c6d3c9}
+  .source figcaption {background:#dfe9e1;color:#183d36}
+  .source figcaption a {color:#385b51}
+  .key-line {background:#cce3d4;color:#153d32}
+  .ov-head,.ov-title,#hud-controls button {color:var(--ink)}
+  #hud-controls,#notes-drawer,.ov-item {background:#fffdf8;color:var(--ink);border-color:var(--line)}
+  #hud-controls button:hover,.ov-item.current {background:#e1ebe3;color:#194d40}
+  #notes-drawer .notes-lbl {color:#96452d}
+  .diagram-slide {gap:18px}
+  .diagram-slide h2 {font-size:49px}
+  .visual-split {display:grid;grid-template-columns: 2.25fr 1fr;gap:42px;align-items:start}
+  .layers,.ranks {display:grid;gap:7px}
+  .layer {display:grid;grid-template-columns:132px 1fr;align-items:center;min-height:64px}
+  .layer-name {font-size:17px;color:#40564f;font-weight:600}
+  .components {display:flex;gap:8px}
+  .component,.rung,.registry {background:#fffdf8;border:1px solid #c4ccc1;border-radius:8px;padding:8px 14px}
+  .component {flex:1}
+  .component b,.rung b,.participant {font-size:20px}
+  .component small,.rung small {display:block;margin-top:3px;font-size:16px;line-height:1.3;color:#45564e}
+  .fresh .component {background:#e1eee6;border-left:4px solid #327767}
+  .caption {border-top:3px solid #ae5941;padding:16px 4px 0}
+  .caption h3 {font-size:25px;margin-bottom:12px}
+  .caption p {font-size:22px;line-height:1.42}
+  .registry {background:#ece9de;font-size:17px}
+  .rung {display:flex;align-items:center;gap:13px;border-left:4px solid #558c79}
+  .rung span {background:#e1ece3;color:#1e5947;border-radius:50%;min-width:31px;line-height:31px;text-align:center;font:600 18px/31px var(--font-mono)}
+  .sequence {display:block;width:100%;height:400px;background:#fffdf8;border:1px solid var(--line);border-radius:14px}
+  .sequence text {font:500 19px var(--font-body);fill:#203a32}
+  .sequence .participant {font-weight:700}
+  .seq-end {font-size:21px;color:#264e40}
+  pre .syntax-keyword {color:#74388a}
+  pre .syntax-type {color:#175a72}
+  pre .syntax-call {color:#244d95}
+  pre .syntax-string {color:#246339}
+  pre .syntax-value {color:#97451d}
+  .relay-table {font-size:21px;line-height:1.35}
+  .relay-table th,.relay-table td {padding:14px 16px}
+</style>
+</head>
+<body>
+<main id="stage">
+  <div id="deck">
+    <section class="slide active" data-title="Undercooked" data-notes="00:00–00:30 · Introduce the kitchen as a way to see concurrent work happen on screen.">
+<div class="title-layout">
+  <div>
+    <h1>Undercooked</h1>
+    <p class="lead">A multiplayer kitchen built with Java threads and raw TCP</p>
+    <p class="course">Boğaziçi University · Concurrent and Distributed Programming</p>
+  </div>
+  <div class="title-rule">
+    <strong>One kitchen.<br>Shared resources.</strong>
+    <p>Chefs, timers, and network connections all work at once.</p>
+  </div>
+</div>
+      <footer>01 / 20</footer>
+    </section>
+
+<section class="slide" data-title="Why a shared kitchen?" data-notes="00:30–01:25 · Ask the audience what happens if both handlers read the same stove before either removes the patty. Then explain that the same problem appears in a different form at the order board and plate dispenser.">
+<h2>Why a shared kitchen?</h2>
+<p class="lead">Two chefs can reach for the same patty while the server is updating the kitchen.</p>
+<div class="three grow">
+  <article><h3>One patty</h3><p>Two pickup requests must produce one winner.</p></article>
+  <article><h3>One deadline</h3><p>Serving and expiry can race. The order must have one outcome.</p></article>
+  <article><h3>Four plates</h3><p>Chefs share a small supply while the dishwasher returns clean plates.</p></article>
+</div>
+      <footer>02 / 20</footer>
+    </section>
+
+<section class="slide" data-title="How the game works" data-notes="01:25–02:40 · Point out the five order cards, ingredient crates and action buttons in the iPhone SE screenshot. Each dish has fixed points and an expiry time.">
+<h2>How the game works</h2>
+<p class="lead">One to four chefs move around the kitchen and fill orders together.</p>
+<div class="game-layout">
+  <figure class="game-preview">
+    <img src="../images/gameplay-iphone-se.png" width="1334" height="750"
+         alt="Undercooked on iPhone SE with five order cards, ingredient crates and the joystick, Chop and Grab controls">
+    <figcaption class="game-flow"><strong>Pick an order</strong><span aria-hidden="true">→</span><strong>Chop or cook</strong><span aria-hidden="true">→</span><strong>Assemble</strong><span aria-hidden="true">→</span><strong>Serve</strong></figcaption>
+  </figure>
+  <div>
+    <table class="recipe-summary">
+      <thead><tr><th scope="col">Recipe</th><th scope="col">Points</th><th scope="col">Time limit</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Garden Salad<span>Chopped lettuce, chopped tomato</span></th><td>40</td><td>45 sec</td></tr>
+        <tr><th scope="row">Plain Burger<span>Bun, cooked patty</span></th><td>60</td><td>55 sec</td></tr>
+        <tr><th scope="row">Cheeseburger<span>Bun, cooked patty, sliced cheese</span></th><td>80</td><td>65 sec</td></tr>
+        <tr><th scope="row">Deluxe Burger<span>Bun, cooked patty, chopped lettuce, chopped tomato</span></th><td>110</td><td>75 sec</td></tr>
+      </tbody>
+    </table>
+    <p class="recipe-penalties">An expired order costs 20 points. A wrong dish costs 10 points.</p>
+  </div>
+</div>
+      <footer>03 / 20</footer>
+    </section>
+
+<section class="slide lesson" data-title="Our contribution: a kitchen that shows who is waiting" data-notes="02:40–04:10 · The locks are course algorithms. Our design connects a real wait to the chefs, the board and the progress bar the player sees.">
+<h2>Our contribution: a kitchen that shows who is waiting</h2>
+<p class="intro">When two chefs hold Chop on one tomato, both players can see who owns the board and why the second chef is waiting.</p>
+<div class="feature-list grow">
+<div><h3>Give the board a memory</h3><p>The board stores its owner and elapsed chopping time. A second chef can finish the first chef’s work when they let go.</p></div>
+<div><h3>Show the wait in the game</h3><p>The server names the waiting chef, the owner and the board in a contention event. The phone can explain why holding Chop together does not double the speed.</p></div>
+<div><h3>Make the rule testable</h3><p>A test advances the game one tick at a time. It checks that two chefs add only 50 ms per tick and that the handoff keeps every millisecond already earned.</p></div>
+</div>
+<footer>04 / 20</footer>
+</section>
+
+<section class="slide diagram-slide" data-title="How a phone enters the kitchen" data-notes="04:10–04:55 · When one chef pauses, its handler can wait for input. The server can still accept the next chef."><h2>How a phone enters the kitchen</h2><p class="intro">A phone opens a TCP connection. The server accepts it and starts a Java thread to read that phone’s commands.</p><div class="visual-split"><div class="layers"><div class="layer fresh"><span class="layer-name">Mobile</span><div class="components"><div class="component"><b>React Native phone</b><small>Sends one JSON command per line</small></div></div></div><div class="layer fresh"><span class="layer-name">TCP server</span><div class="components"><div class="component"><b>ServerSocket</b><small>Accept on port 6789</small></div><div class="component"><b>Client handler</b><small>One thread per socket</small></div></div></div></div><aside class="caption"><h3>One connection per phone</h3><p>When one chef pauses, its handler can wait for input. The server can still accept the next chef.</p></aside></div><footer>05 / 20</footer></section>
+
+<section class="slide diagram-slide" data-title="Where the kitchen lives" data-notes="04:55–05:40 · Two phones in the same kitchen have separate handlers. Both handlers reach the same stove, order board and plate pool."><h2>Where the kitchen lives</h2><p class="intro">The handler uses the room registry to create or join a room. During play it sends each command to the chef’s current room.</p><div class="visual-split"><div class="layers"><div class="layer "><span class="layer-name">Mobile</span><div class="components"><div class="component"><b>React Native phone</b><small>Sends one JSON command per line</small></div></div></div><div class="layer "><span class="layer-name">TCP server</span><div class="components"><div class="component"><b>ServerSocket</b><small>Accept on port 6789</small></div><div class="component"><b>Client handler</b><small>One thread per socket</small></div></div></div><div class="layer fresh"><span class="layer-name">Room lookup</span><div class="components"><div class="component"><b>Room registry</b><small>Create or find a room</small></div></div></div><div class="layer fresh"><span class="layer-name">Shared state</span><div class="components"><div class="component"><b>Game room</b><small>Players · stations · orders · plates</small></div></div></div></div><aside class="caption"><h3>One shared room</h3><p>Two phones in the same kitchen have separate handlers. Both handlers reach the same stove, order board and plate pool.</p></aside></div><footer>06 / 20</footer></section>
+
+<section class="slide diagram-slide" data-title="How the kitchen keeps running" data-notes="05:40–06:40 · The tick captures the kitchen and queues a snapshot. The broadcaster takes it from the queue and writes it to the phones over their existing connections."><h2>How the kitchen keeps running</h2><p class="intro">Each room starts four worker threads. Three update the kitchen. The fourth sends queued updates back to the phones.</p><div class="visual-split"><div class="layers"><div class="layer "><span class="layer-name">Mobile</span><div class="components"><div class="component"><b>React Native phone</b><small>Sends one JSON command per line</small></div></div></div><div class="layer "><span class="layer-name">TCP server</span><div class="components"><div class="component"><b>ServerSocket</b><small>Accept on port 6789</small></div><div class="component"><b>Client handler</b><small>One thread per socket</small></div></div></div><div class="layer "><span class="layer-name">Room lookup</span><div class="components"><div class="component"><b>Room registry</b><small>Create or find a room</small></div></div></div><div class="layer "><span class="layer-name">Shared state</span><div class="components"><div class="component"><b>Game room</b><small>Players · stations · orders · plates</small></div></div></div><div class="layer fresh"><span class="layer-name">Room workers</span><div class="components"><div class="component"><b>Game tick</b><small>Move and cook</small></div><div class="component"><b>Order generator</b><small>Post orders</small></div><div class="component"><b>Dishwasher</b><small>Return plates</small></div></div></div><div class="layer fresh"><span class="layer-name">Back to phones</span><div class="components"><div class="component"><b>Broadcast queue</b><small>Holds room updates</small></div><div class="component"><b>Broadcaster</b><small>Send over TCP</small></div></div></div></div><aside class="caption"><h3>Follow one update</h3><p>The tick captures the kitchen and queues a snapshot. The broadcaster takes it from the queue and writes it to the phones over their existing connections.</p></aside></div><footer>07 / 20</footer></section>
+
+<section class="slide diagram-slide" data-title="Which lock does Grab take first?" data-notes="06:40–07:55 · A capacity wait happens before taking the mutex. Workers wait for order space, dirty plates or queued messages while holding no gameplay locks."><h2>Which lock does Grab take first?</h2><p class="intro">Read down the steps. While holding one lock, a handler can take the next lock it needs.</p><div class="visual-split"><div class="ranks"><div class="registry"><strong>0 · Room registry</strong> &nbsp; Release its lock before entering a room.</div><div class="rung" style="margin-left:0px"><span>1</span><div><b>Room access</b><small>Room.rwLock guards the room. Its state monitor coordinates shift changes.</small></div></div><div class="rung" style="margin-left:17px"><span>2</span><div><b>Players and stations</b><small>Bakery locks follow increasing resourceId. Player IDs 0–3 come before station IDs 10–49.</small></div></div></div><aside class="caption"><h3>One Grab at the stove</h3><p>Take shared room access, lock the player, then lock the stove. Move the patty. Release the stove first, then the player, then room access.</p></aside></div><footer>08 / 20</footer></section>
+
+<section class="slide diagram-slide" data-title="How the lock order extends across the room" data-notes="07:55–09:10 · A capacity wait happens before taking the mutex. Workers wait for order space, dirty plates or queued messages while holding no gameplay locks."><h2>How the lock order extends across the room</h2><p class="intro">Operations skip levels they do not need. Every nested acquisition moves down this hierarchy.</p><div class="visual-split"><div class="ranks"><div class="registry"><strong>0 · Room registry</strong> &nbsp; Release its lock before entering a room.</div><div class="rung" style="margin-left:0px"><span>1</span><div><b>Room access</b><small>Room.rwLock guards the room. Its state monitor coordinates shift changes.</small></div></div><div class="rung" style="margin-left:17px"><span>2</span><div><b>Players and stations</b><small>Bakery locks follow increasing resourceId. Player IDs 0–3 come before station IDs 10–49.</small></div></div><div class="rung" style="margin-left:34px"><span>3</span><div><b>Order board</b><small>orderMutex guards matching, removal and scoring.</small></div></div><div class="rung" style="margin-left:51px"><span>4</span><div><b>Plate pool</b><small>plateMutex guards the clean and washing counts.</small></div></div><div class="rung" style="margin-left:68px"><span>5</span><div><b>Broadcast queue</b><small>The queue mutex guards its slots. No further application lock is taken inside.</small></div></div></div><aside class="caption"><h3>Why this avoids a cycle</h3><p>If one thread holds the order lock and needs the plate lock, it moves down. A thread holding the plate lock cannot go back up for the order lock. The two cannot wait on each other that way.</p></aside></div><footer>09 / 20</footer></section>
+
+<section class="slide lesson" data-title="Who gets the patty?" data-notes="09:10–10:40 · The target is chosen under the player lock. Every handler takes the player and station locks in the same order.">
+<h2>Who gets the patty?</h2><p class="intro">Two empty-handed chefs press Grab at the same stove. Each handler locks its own player first, then requests the same stove lock.</p>
+<div class="pair"><div><figure class="source"><figcaption><strong>handleInteract · inside the player lock</strong><a href="../../server/src/undercooked/game/Room.java">Room.java · lines 427–432</a></figcaption><pre><span class="syntax-type">int</span> blocker = station.<span class="syntax-call">getLock</span>().<span class="syntax-call">requestCSAndGetBlocker</span>(pid);
+<span class="syntax-keyword">try</span> {
+    <span class="syntax-call">performInteractionLocked</span>(player, station, pendingEvents);
+} <span class="syntax-keyword">finally</span> {
+    station.<span class="syntax-call">getLock</span>().<span class="syntax-call">releaseCS</span>(pid);
+}</pre></figure><p>Only one handler can enter the stove code at a time. The finally block releases the stove even if the interaction fails.</p></div><div><figure class="source"><figcaption><strong>performInteractionLocked · pickup branch</strong><a href="../../server/src/undercooked/game/Room.java">Room.java · lines 538–543</a></figcaption><pre><span class="syntax-keyword">if</span> (station.<span class="syntax-call">canHoldItems</span>()) {
+    <span class="syntax-type">Item</span> stationItem = station.<span class="syntax-call">getItem</span>();
+
+    <span class="syntax-keyword">if</span> (held == <span class="syntax-value">null</span> &amp;&amp; stationItem != <span class="syntax-value">null</span>) {
+        player.<span class="syntax-call">setHeldItem</span>(stationItem);
+        station.<span class="syntax-call">setItem</span>(<span class="syntax-value">null</span>);</pre></figure><p>held is the item in this chef’s hands. The first chef takes the patty and clears the stove while holding both locks. The next chef reads an empty stove.</p></div></div>
+<footer>10 / 20</footer>
+</section>
+
+<section class="slide diagram-slide" data-title="Two chefs, one patty" data-notes="10:40–11:55 · If B gets the stove lock first, swap A and B. Exactly one chef gets the patty either way."><h2>Two chefs, one patty</h2><p class="intro">Both chefs press Grab with empty hands. Each handler has locked its own player. Read from top to bottom to follow one possible run.</p><svg class="sequence" viewBox="0 0 1164 422" role="img" aria-labelledby="seq-title seq-desc"><title id="seq-title">Two handlers request one stove lock</title><desc id="seq-desc">Time runs downward. A takes the stove lock, B requests it and waits. A takes the patty and unlocks. B enters, finds an empty stove and unlocks.</desc><defs><marker id="seq-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#28695e"/></marker></defs><path d="M190 66V410" stroke="#b2bdb3" stroke-width="2" stroke-dasharray="5 6"/><rect x="84" y="14" width="212" height="49" rx="8" fill="#e5eee6" stroke="#96b5a5"/><text x="190" y="45" text-anchor="middle" class="participant">Handler A</text><path d="M582 66V410" stroke="#b2bdb3" stroke-width="2" stroke-dasharray="5 6"/><rect x="476" y="14" width="212" height="49" rx="8" fill="#e5eee6" stroke="#96b5a5"/><text x="582" y="45" text-anchor="middle" class="participant">Stove lock</text><path d="M974 66V410" stroke="#b2bdb3" stroke-width="2" stroke-dasharray="5 6"/><rect x="868" y="14" width="212" height="49" rx="8" fill="#e5eee6" stroke="#96b5a5"/><text x="974" y="45" text-anchor="middle" class="participant">Handler B</text><rect x="576" y="89" width="12" height="146" rx="3" fill="#237368"/><rect x="576" y="264" width="12" height="112" rx="3" fill="#ac553a"/><path d="M190 90H576" stroke="#28695e" stroke-width="2"  marker-end="url(#seq-arrow)"/><text x="383.0" y="80" text-anchor="middle">Request lock</text><path d="M576 125H190" stroke="#28695e" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#seq-arrow)"/><text x="383.0" y="115" text-anchor="middle">Enter</text><path d="M974 163H588" stroke="#28695e" stroke-width="2"  marker-end="url(#seq-arrow)"/><text x="781.0" y="153" text-anchor="middle">Request lock · wait</text><path d="M190 231H576" stroke="#28695e" stroke-width="2"  marker-end="url(#seq-arrow)"/><text x="383.0" y="221" text-anchor="middle">Take patty, clear stove, unlock</text><path d="M588 266H974" stroke="#28695e" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#seq-arrow)"/><text x="781.0" y="256" text-anchor="middle">Enter</text><path d="M974 374H588" stroke="#28695e" stroke-width="2"  marker-end="url(#seq-arrow)"/><text x="781.0" y="364" text-anchor="middle">Find stove empty, unlock</text></svg><p class="seq-end"><b>End of this run</b> &nbsp; Chef A holds the patty. Chef B has empty hands. The stove is empty.</p><footer>11 / 20</footer></section>
+
+<section class="slide lesson" data-title="How the stove decides whose turn it is" data-notes="11:55–13:05 · The second excerpt is inside the loop over other slots. break ends the wait for just that slot. An earlier ticket makes this thread yield and check again.">
+<h2>How the stove decides whose turn it is</h2><p class="intro">Each thread has a numbered slot. The Bakery lock gives it a ticket when it asks to use the stove.</p>
+<div class="pair"><div><figure class="source"><figcaption><strong>requestCSAndGetBlocker · choose a ticket</strong><a href="../../server/src/undercooked/concurrency/BakeryLock.java">BakeryLock.java · lines 49–59</a></figcaption><pre>choosing[pid].value = <span class="syntax-value">true</span>;
+<span class="syntax-type">int</span>[] max = <span class="syntax-value">null</span>;
+<span class="syntax-keyword">for</span> (<span class="syntax-type">int</span> j = <span class="syntax-value">0</span>; j &lt; numThreads; j++) {
+    <span class="syntax-type">int</span>[] ticket = number[j].value;
+    <span class="syntax-keyword">if</span> (ticket != <span class="syntax-value">null</span> &amp;&amp; (max == <span class="syntax-value">null</span> || <span class="syntax-call">compareTickets</span>(ticket, max) &gt; <span class="syntax-value">0</span>)) {
+        max = ticket;
+    }
+}
+<span class="syntax-type">int</span>[] ownTicket = <span class="syntax-call">nextTicket</span>(max);
+number[pid].value = ownTicket;
+choosing[pid].value = <span class="syntax-value">false</span>;</pre></figure><p>The thread raises its choosing flag, finds the largest visible ticket, then publishes the next number. Other threads wait for it to finish choosing.</p></div><div><figure class="source"><figcaption><strong>requestCSAndGetBlocker · check slot j</strong><a href="../../server/src/undercooked/concurrency/BakeryLock.java">BakeryLock.java · lines 67–78</a></figcaption><pre><span class="syntax-keyword">while</span> (choosing[j].value) {
+    <span class="syntax-type">Thread</span>.<span class="syntax-call">yield</span>();
+}
+<span class="syntax-keyword">while</span> (<span class="syntax-value">true</span>) {
+    <span class="syntax-type">int</span>[] otherTicket = number[j].value;
+    <span class="syntax-keyword">if</span> (otherTicket == <span class="syntax-value">null</span>) {
+        <span class="syntax-keyword">break</span>;
+    }
+    <span class="syntax-type">int</span> order = <span class="syntax-call">compareTickets</span>(otherTicket, ownTicket);
+    <span class="syntax-keyword">if</span> (order &gt; <span class="syntax-value">0</span> || (order == <span class="syntax-value">0</span> &amp;&amp; j &gt; pid)) {
+        <span class="syntax-keyword">break</span>;
+    }</pre></figure><p>A missing ticket means the slot is idle. A larger ticket goes later. If both tickets are 5, slot 0 goes before slot 1. The winner clears its ticket when it leaves.</p></div></div>
+<footer>12 / 20</footer>
+</section>
+
+<section class="slide lesson" data-title="Why two chefs chop at one-chef speed" data-notes="13:05–14:30 · The helper rechecks the player, board owner and ingredient under ordered locks. A release clears ownership and keeps partial progress.">
+<h2>Why two chefs chop at one-chef speed</h2><p class="intro">Every 50 ms the game tick checks each chopping board. The board remembers its current chef and how much chopping is done.</p>
+<div class="focus"><figure class="source"><figcaption><strong>Room.stepChoppingBoard · after reading the board owner</strong><a href="../../server/src/undercooked/game/Room.java">Room.java · lines 696–708</a></figcaption><pre><span class="syntax-keyword">if</span> (owner != <span class="syntax-value">null</span>) {
+    <span class="syntax-keyword">if</span> (<span class="syntax-call">tryAdvanceChop</span>(board, owner, <span class="syntax-value">true</span>, dtMs, pendingEvents)) {
+        <span class="syntax-call">reportChopContention</span>(board, owner, pendingEvents);
+        <span class="syntax-keyword">return</span>;
+    }
+    <span class="syntax-type">ResourceLocker</span>.<span class="syntax-call">withLock</span>(<span class="syntax-value">TICK_THREAD_SLOT</span>, board, () -&gt; board.<span class="syntax-call">releaseChop</span>(owner));
+}
+<span class="syntax-keyword">for</span> (<span class="syntax-type">Player</span> player : seats) {
+    <span class="syntax-keyword">if</span> (player != <span class="syntax-value">null</span> &amp;&amp; <span class="syntax-call">tryAdvanceChop</span>(board, player, <span class="syntax-value">false</span>, dtMs, pendingEvents)) {
+        <span class="syntax-call">reportChopContention</span>(board, player, pendingEvents);
+        <span class="syntax-keyword">return</span>;
+    }
+}</pre></figure><div class="explain"><h3>Try the current chef first</h3><p>tryAdvanceChop checks that the chef is holding Chop and facing this board. If it advances the ingredient, return ends the board’s turn for this tick.</p><h3>Let another chef take over</h3><p>If the owner cannot continue, the tick releases ownership and checks the players. The first eligible chef adds one tick to the saved progress. At 650 ms, one more tick brings it to 700 ms.</p></div></div>
+<footer>13 / 20</footer>
+</section>
+
+<section class="slide" data-title="Reproduce the chopping handoff" data-notes="14:30–16:05 · Have two clients in the same room and stage a raw tomato on a free chopping board. Ask one chef to hold Chop first. Then the second holds Chop. The first lets go before the bar fills. Read the matching progress values on the release and claim lines.">
+<h2>Reproduce the chopping handoff</h2>
+  <ol class="steps">
+    <li>Put a raw tomato on a board. Both chefs face the board.</li>
+    <li>Chef 0 holds Chop. Chef 1 then holds Chop too.</li>
+    <li>Chef 0 releases Chop before the tomato is done. Chef 1 keeps holding.</li>
+  </ol>
+  <div class="recorded">
+    <p>Recorded output from two local TCP clients</p>
+    <pre class="terminal"><span class="syntax-type">[CHOP]</span> <span class="syntax-call">[GameTick-FUYA]</span> Slot <span class="syntax-value">0</span> claimed Board#<span class="syntax-value">24</span> at <span class="syntax-value">0</span> ms
+<span class="syntax-type">[CHOP]</span> <span class="syntax-call">[ClientHandler-p1]</span> Slot <span class="syntax-value">0</span> released Board#<span class="syntax-value">24</span> at <span class="syntax-value">650</span> ms
+<span class="syntax-type">[CHOP]</span> <span class="syntax-call">[GameTick-FUYA]</span> Slot <span class="syntax-value">1</span> claimed Board#<span class="syntax-value">24</span> at <span class="syntax-value">650</span> ms
+<span class="syntax-type">[CHOP]</span> <span class="syntax-call">[GameTick-FUYA]</span> Slot <span class="syntax-value">1</span> finished <span class="syntax-string">CHOPPED_TOMATO</span> on Board#<span class="syntax-value">24</span></pre>
+  </div>
+  <p class="under">The release and the next claim both show <strong>650 ms</strong>. The second chef continues from that point.</p>
+      <footer>14 / 20</footer>
+    </section>
+
+<section class="slide lesson" data-title="Can an order be served and expire?" data-notes="16:05–17:15 · At the exact deadline a delivery no longer qualifies. Expiry can remove the ticket at or after that time.">
+<h2>Can an order be served and expire?</h2><p class="intro">A delivery and the game timer both need orderMutex, the lock for the order list and score. Only one can change them at a time.</p>
+<div class="pair"><div><figure class="source"><figcaption><strong>tryCompleteOrder · successful match</strong><a href="../../server/src/undercooked/game/OrderBoard.java">OrderBoard.java · lines 114–121</a></figcaption><pre><span class="syntax-keyword">if</span> (matchedOrder != <span class="syntax-value">null</span>) {
+    matchedOrder.<span class="syntax-call">markCompleted</span>();
+    activeOrders.<span class="syntax-call">remove</span>(matchedOrder);
+    emptySlots.<span class="syntax-call">V</span>();
+
+    <span class="syntax-type">int</span> points = dishRecipe.<span class="syntax-call">getBasePoints</span>();
+    score += points;
+    ordersCompleted++;</pre></figure><p>With the lock held, serving finds the oldest matching order still before its deadline. It removes that order, frees a slot and adds the recipe points.</p></div><div><figure class="source"><figcaption><strong>expireOverdueOrders · under orderMutex</strong><a href="../../server/src/undercooked/game/OrderBoard.java">OrderBoard.java · lines 145–152</a></figcaption><pre><span class="syntax-type">Iterator</span>&lt;<span class="syntax-type">Order</span>&gt; it = activeOrders.<span class="syntax-call">iterator</span>();
+<span class="syntax-keyword">while</span> (it.<span class="syntax-call">hasNext</span>()) {
+    <span class="syntax-type">Order</span> o = it.<span class="syntax-call">next</span>();
+    <span class="syntax-keyword">if</span> (!o.<span class="syntax-call">isCompleted</span>() &amp;&amp; !o.<span class="syntax-call">isExpired</span>() &amp;&amp; nowMs &gt;= o.<span class="syntax-call">getDeadlineMs</span>()) {
+        o.<span class="syntax-call">markExpired</span>();
+        it.<span class="syntax-call">remove</span>();
+        emptySlots.<span class="syntax-call">V</span>();
+        expiredNow.<span class="syntax-call">add</span>(o);</pre></figure><p>The timer checks the same list under the same lock. Once either path removes the order, the other cannot find it. Each method releases the lock in finally.</p></div></div>
+<footer>15 / 20</footer>
+</section>
+
+<section class="slide lesson" data-title="Stress test · four chefs reach for one patty" data-notes="17:15–18:30 · The gate makes all four eligible to run. Java still decides which thread gets the stove first.">
+<h2>Stress test · four chefs reach for one patty</h2><p class="intro">A race happens when the outcome can depend on which thread runs first. This test lets four Java threads compete for one stove, over and over.</p>
+<div class="focus"><figure class="source"><figcaption><strong>testSinglePattyContention · one start gate per round</strong><a href="../../server/src/undercooked/tests/StationContentionTest.java">StationContentionTest.java · lines 41–54</a></figcaption><pre><span class="syntax-keyword">synchronized</span> (gate) {
+    readyCount[<span class="syntax-value">0</span>]++;
+    <span class="syntax-keyword">if</span> (readyCount[<span class="syntax-value">0</span>] == <span class="syntax-value">4</span>) {
+        go[<span class="syntax-value">0</span>] = <span class="syntax-value">true</span>;
+        gate.<span class="syntax-call">notifyAll</span>();
+    } <span class="syntax-keyword">else</span> {
+        <span class="syntax-keyword">while</span> (!go[<span class="syntax-value">0</span>]) {
+            <span class="syntax-keyword">try</span> {
+                gate.<span class="syntax-call">wait</span>();
+            } <span class="syntax-keyword">catch</span> (<span class="syntax-type">InterruptedException</span> ignored) {
+            }
+        }
+    }
+}</pre></figure><div class="explain"><h3>Set up one round</h3><p>Put one cooked patty on the stove. Empty all four chefs’ hands. Start one thread per chef.</p><h3>Give all four a chance</h3><p>Each thread counts itself as ready. The first three wait. The fourth opens the gate and wakes them. Each then tries the pickup once using the player and stove locks.</p></div></div>
+<footer>16 / 20</footer>
+</section>
+
+<section class="slide lesson" data-title="Experiment: four chefs share one counter" data-notes="18:30–20:50 · All four players stand on the same walkable tile between the dispenser and the counter. Direct calls exercise Room.handleMove and Room.handleInteract. A five-party monitor releases four player threads and the test tick together. Their execution order is free.">
+<h2>Experiment: four chefs share one counter</h2>
+<p class="intro">Start with four empty hands, four clean plates and one empty counter. Play the following round 100 times in the same room.</p>
+<table class="relay-table"><thead><tr><th>Phase</th><th>What the four chefs do</th><th>Expected after they finish</th></tr></thead><tbody>
+<tr><th>1 · Take</th><td>All turn to the dispenser and take a plate.</td><td>Four plates in hands.</td></tr>
+<tr><th>2 · Deposit</th><td>All turn to the same counter and try to put a plate down.</td><td>One plate on the counter, three in hands.</td></tr>
+<tr><th>3 · Recover</th><td>The chef with empty hands picks up the counter plate while the others return theirs.</td><td>One plate in hand, three in the dispenser.</td></tr>
+<tr><th>4 · Finish</th><td>All turn to the dispenser. The last chef returns the plate.</td><td>Four clean plates, empty hands and an empty counter.</td></tr>
+</tbody></table><p class="under">In each phase, one tick starts alongside the chefs. A second runs after they finish. Four local TCP clients receive both snapshots.</p>
+<footer>17 / 20</footer>
+</section>
+
+<section class="slide lesson" data-title="Results: where did the four plates go?" data-notes="20:50–22:35 · One run has 100 rounds × 4 phases × 2 snapshots = 800 snapshots. Each snapshot reaches four clients. Three fresh JVM runs give the totals. The checks use server snapshots and socket output. They do not measure phone input latency.">
+<h2>Results: where did the four plates go?</h2>
+<p class="intro">We ran the seven-suite test command three times on OpenJDK 21. All seven suites passed in each run.</p>
+<table class="relay-table"><thead><tr><th>What we checked</th><th>One run</th><th>Three runs combined</th></tr></thead><tbody>
+<tr><th>Four plates accounted for in every snapshot</th><td>800 / 800</td><td><strong>2,400 / 2,400</strong></td></tr>
+<tr><th>Same snapshot across all four client sockets</th><td>800 matching sets</td><td><strong>2,400 matching sets</strong> · 9,600 copies</td></tr>
+<tr><th>Round ends with four plates back in the dispenser</th><td>100 / 100</td><td><strong>300 / 300</strong></td></tr>
+</tbody></table>
+<p>At the deposit checkpoint, exactly one plate reached the counter in all 300 rounds. At the final checkpoint, every chef’s hands were empty.</p>
+<p class="under">Reproduce one run with <code>make -C server test</code>. <a href="../../server/src/undercooked/tests/ConcurrencyGuaranteesTest.java">Four-chef test source</a> · <a href="../../CONCURRENCY.md">Recorded results</a></p>
+<footer>18 / 20</footer>
+</section>
+
+<section class="slide lesson" data-title="Results: who wins when actions race?" data-notes="22:35–24:00 · The deadline test gives a valid time to each delivery and an overdue time to the timer. Their lock order decides which one removes the ticket. Counts vary by schedule.">
+<h2>Results: who wins when actions race?</h2>
+<p class="intro">These smaller experiments isolate one rule at a time. Totals cover the same three test runs.</p>
+<table class="relay-table"><thead><tr><th>Setup</th><th>Observed result</th></tr></thead><tbody>
+<tr><th>Four chefs reach for one patty</th><td>Exactly one chef held the patty and the stove was empty in <strong>1,200 / 1,200 rounds</strong>.</td></tr>
+<tr><th>Four chefs deliver against one order</th><td>Exactly one delivery matched in <strong>900 / 900 rounds</strong>.</td></tr>
+<tr><th>Two chefs deliver as the timer expires an order</th><td>Across 600 races, <strong>293 orders were served</strong> and <strong>307 expired</strong>. None were counted twice.</td></tr>
+</tbody></table><p>Either side can win the deadline race. The rule that held every time was that each order ended exactly once.</p>
+<footer>19 / 20</footer>
+</section>
+
+<section class="slide lesson" data-title="What we learned" data-notes="24:00–25:00 · Close by connecting the test results to the opening question about one shared kitchen. Beyond the 25-minute talk, the appendix contains the remaining code, tests and demo instructions.">
+<h2>What we learned</h2>
+<div class="feature-list grow"><div><h3>Protect the whole transfer</h3><p>Checking the stove, filling a chef’s hands and clearing the stove happen under the same locks. That gave one winner in every pickup round.</p></div>
+<div><h3>Make waiting visible</h3><p>One chef owns the board at a time. Showing the owner and keeping the progress lets a teammate take over mid-chop.</p></div>
+<div><h3>Check what every player sees</h3><p>All four clients agreed on every sampled plate count. These experiments cover local concurrency. Performance on a slow network is still an open question.</p></div></div>
+<p class="under"><a href="#21">Optional slides · implementation details and demo commands</a></p>
+<footer>20 / 20</footer>
+</section>
+
+<section class="slide" data-title="Where the kitchen needs concurrency" data-notes="Read the first two rows to show the link from a player action to its shared state. Use the rest as a map for the code slides.">
+<h2>Where the kitchen needs concurrency</h2>
+<table class="map">
+  <thead><tr><th>Situation</th><th>What can go wrong</th><th>How the server handles it</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Two chefs use one station</th><td>They could take the same item or speed up chopping.</td><td>A Bakery lock guards the station. A board keeps one owner.</td></tr>
+    <tr><th scope="row">The order board fills up</th><td>New tickets could exceed the five-order limit.</td><td>A counting semaphore tracks free slots.</td></tr>
+    <tr><th scope="row">Delivery races expiry</th><td>One order could be counted twice.</td><td>Serving and expiry use the same mutex.</td></tr>
+    <tr><th scope="row">All plates are in use</th><td>The dishwasher could miss a dirty plate.</td><td>Serving signals the dishwasher with a semaphore.</td></tr>
+    <tr><th scope="row">An item changes hands</th><td>Threads could wait on each other’s locks.</td><td>Lock the player before the station.</td></tr>
+    <tr><th scope="row">A snapshot overlaps a move</th><td>It could show an item in two places.</td><td>Snapshot capture takes exclusive room access.</td></tr>
+    <tr><th scope="row">A shift has not started</th><td>Room workers could keep checking in a loop.</td><td>Workers wait on a monitor until the room state changes.</td></tr>
+    <tr><th scope="row">Clients create or join rooms</th><td>Concurrent requests could clash in the room list.</td><td>A binary semaphore protects the room directory.</td></tr>
+  </tbody>
+</table>
+      <footer>Appendix · A01 / 10</footer>
+    </section>
+
+<section class="slide lesson" data-title="What happens when a chef presses Chop?" data-notes="Holding the button changes player input. The game tick advances the ingredient.">
+<h2>What happens when a chef presses Chop?</h2><p class="intro">The phone sends one line for a press and another for a release. Each phone has its own Java thread reading those lines.</p>
+<div class="pair"><div><figure class="source"><figcaption><strong>Phone · send</strong><a href="../../mobile/src/net/tcpClient.ts">tcpClient.ts · lines 83–94</a></figcaption><pre><span class="syntax-call">send</span>(msg: <span class="syntax-type">ClientMessage</span>): <span class="syntax-type">boolean</span> {
+  <span class="syntax-keyword">if</span> (!<span class="syntax-keyword">this</span>.socket || !<span class="syntax-keyword">this</span>.isConnected) {
+    <span class="syntax-keyword">return</span> <span class="syntax-value">false</span>;
+  }
+  <span class="syntax-keyword">try</span> {
+    <span class="syntax-keyword">this</span>.socket.<span class="syntax-call">write</span>(<span class="syntax-value">JSON</span>.<span class="syntax-call">stringify</span>(msg) + <span class="syntax-string">&#x27;\n&#x27;</span>, <span class="syntax-string">&#x27;utf8&#x27;</span>);
+    <span class="syntax-keyword">return</span> <span class="syntax-value">true</span>;
+  } <span class="syntax-keyword">catch</span> (err) {
+    console.<span class="syntax-call">warn</span>(<span class="syntax-string">&#x27;[TcpClient] Write error:&#x27;</span>, err);
+    <span class="syntax-keyword">return</span> <span class="syntax-value">false</span>;
+  }
+}</pre></figure><p>A press sends <code>{"type":"CHOP","active":true}</code> followed by a newline. A release sends <code>false</code>.</p></div><div><figure class="source"><figcaption><strong>Server · handleMessage</strong><a href="../../server/src/undercooked/net/ClientHandlerThread.java">ClientHandlerThread.java · lines 133–138</a></figcaption><pre><span class="syntax-keyword">case</span> <span class="syntax-string">&quot;CHOP&quot;</span> -&gt; {
+    <span class="syntax-type">Room</span> room = conn.<span class="syntax-call">getCurrentRoom</span>();
+    <span class="syntax-keyword">if</span> (room != <span class="syntax-value">null</span>) {
+        room.<span class="syntax-call">handleChop</span>(conn, <span class="syntax-type">MiniJson</span>.<span class="syntax-call">getBool</span>(msg, <span class="syntax-string">&quot;active&quot;</span>, <span class="syntax-value">false</span>));
+    }
+}</pre></figure><p>The handler reads up to the newline, parses the JSON, and selects this case. The room uses the connection to find the chef and record whether Chop is held.</p></div></div>
+<footer>Appendix · A02 / 10</footer>
+</section>
+
+<section class="slide lesson" data-title="Where does the sixth order wait?" data-notes="If the generator is interrupted while it waits for the mutex, the catch block gives back the reserved permit.">
+<h2>Where does the sixth order wait?</h2><p class="intro">The board holds five orders. Each free space is a permit. The order generator needs one permit to post a new order.</p>
+<div class="pair"><div><figure class="source"><figcaption><strong>addOrderBlocking · reserve space</strong><a href="../../server/src/undercooked/game/OrderBoard.java">OrderBoard.java · lines 53–60</a></figcaption><pre>shiftSlots.<span class="syntax-call">PInterruptible</span>();
+<span class="syntax-type">Order</span> order;
+<span class="syntax-keyword">try</span> {
+    orderMutex.<span class="syntax-call">PInterruptible</span>();
+} <span class="syntax-keyword">catch</span> (<span class="syntax-type">InterruptedException</span> e) {
+    shiftSlots.<span class="syntax-call">V</span>();
+    <span class="syntax-keyword">throw</span> e;
+}</pre></figure><p>PInterruptible waits for one permit. It runs before taking the board lock, so a chef can still remove an order and free space.</p></div><div><figure class="source"><figcaption><strong>addOrderBlocking · fill the reserved space</strong><a href="../../server/src/undercooked/game/OrderBoard.java">OrderBoard.java · lines 61–66</a></figcaption><pre><span class="syntax-keyword">try</span> {
+    <span class="syntax-keyword">if</span> (shiftSlots != emptySlots) {
+        <span class="syntax-keyword">throw</span> <span class="syntax-keyword">new</span> <span class="syntax-call">InterruptedException</span>(<span class="syntax-string">&quot;Order board reset&quot;</span>);
+    }
+    order = <span class="syntax-keyword">new</span> <span class="syntax-call">Order</span>(nextOrderId++, recipe, nowMs);
+    activeOrders.<span class="syntax-call">add</span>(order);</pre></figure><p>Once it holds the lock, the generator checks the shift and adds the order. Serving or expiry later calls emptySlots.V() to give the space back.</p></div></div>
+<footer>Appendix · A03 / 10</footer>
+</section>
+
+<section class="slide lesson" data-title="How a dirty plate becomes clean again" data-notes="Other chefs can take available clean plates during the wash because the dishwasher sleeps outside plateMutex.">
+<h2>How a dirty plate becomes clean again</h2><p class="intro">The kitchen starts with four clean plates. Serving a dish sends its plate to the dishwasher.</p>
+<div class="pair"><div><figure class="source"><figcaption><strong>submitDirtyPlate · called after serving</strong><a href="../../server/src/undercooked/game/PlatePool.java">PlatePool.java · lines 50–60</a></figcaption><pre><span class="syntax-keyword">public</span> <span class="syntax-type">void</span> <span class="syntax-call">submitDirtyPlate</span>() {
+    plateMutex.<span class="syntax-call">P</span>();
+    <span class="syntax-keyword">try</span> {
+        washingPlates++;
+        <span class="syntax-type">ConcurrencyLogger</span>.<span class="syntax-call">log</span>(<span class="syntax-string">&quot;PLATE_POOL&quot;</span>,
+                <span class="syntax-string">&quot;Dirty plate submitted -&gt; dirtyPlates.V() (washing=&quot;</span> + washingPlates + <span class="syntax-string">&quot;)&quot;</span>);
+        dirtyPlates.<span class="syntax-call">V</span>();
+    } <span class="syntax-keyword">finally</span> {
+        plateMutex.<span class="syntax-call">V</span>();
+    }
+}</pre></figure><p>washingPlates counts plates still to return. V() adds one dirty-plate permit and can wake a waiting dishwasher.</p></div><div><figure class="source"><figcaption><strong>washOnePlateBlocking · wait and wash</strong><a href="../../server/src/undercooked/game/PlatePool.java">PlatePool.java · lines 63–72</a></figcaption><pre><span class="syntax-keyword">public</span> <span class="syntax-type">void</span> <span class="syntax-call">washOnePlateBlocking</span>(<span class="syntax-type">long</span> washDurationMs) <span class="syntax-keyword">throws</span> <span class="syntax-type">InterruptedException</span> {
+    <span class="syntax-type">CountingSemaphore</span> shiftPlates = dirtyPlates;
+    shiftPlates.<span class="syntax-call">PInterruptible</span>();
+    <span class="syntax-keyword">try</span> {
+        <span class="syntax-type">Thread</span>.<span class="syntax-call">sleep</span>(washDurationMs);
+        plateMutex.<span class="syntax-call">PInterruptible</span>();
+    } <span class="syntax-keyword">catch</span> (<span class="syntax-type">InterruptedException</span> e) {
+        shiftPlates.<span class="syntax-call">V</span>();
+        <span class="syntax-keyword">throw</span> e;
+    }</pre></figure><p>PInterruptible takes one dirty-plate permit, waiting if there are none. The dishwasher sleeps for the wash time before locking the counters to move one plate from washing to clean.</p></div></div>
+<footer>Appendix · A04 / 10</footer>
+</section>
+
+<section class="slide lesson" data-title="How the tick takes a kitchen snapshot" data-notes="The snapshot also includes the orders and plate counts.">
+<h2>How the tick takes a kitchen snapshot</h2><p class="intro">A phone needs a picture of the whole kitchen. If the tick copied a stove before a pickup and the chef after it, the same patty could appear twice.</p>
+<div class="focus"><figure class="source"><figcaption><strong>Room.stepSimulation · capture and queue</strong><a href="../../server/src/undercooked/game/Room.java">Room.java · lines 645–658</a></figcaption><pre>rwLock.<span class="syntax-call">startWrite</span>();
+<span class="syntax-keyword">try</span> {
+    <span class="syntax-keyword">if</span> (!stateMonitor.<span class="syntax-call">isPlaying</span>()) {
+        <span class="syntax-keyword">return</span>;
+    }
+    timeLeftMs = <span class="syntax-type">Math</span>.<span class="syntax-call">max</span>(<span class="syntax-value">0L</span>, shiftEndMs - nowMs);
+    <span class="syntax-type">MiniJson</span>.<span class="syntax-type">Obj</span> snapshot = <span class="syntax-call">buildSnapshotUnlocked</span>(nowMs, timeLeftMs);
+    <span class="syntax-keyword">for</span> (<span class="syntax-type">MiniJson</span>.<span class="syntax-type">Obj</span> event : pendingEvents) {
+        <span class="syntax-call">enqueueBroadcast</span>(event);
+    }
+    <span class="syntax-call">enqueueBroadcast</span>(snapshot);
+} <span class="syntax-keyword">finally</span> {
+    rwLock.<span class="syntax-call">endWrite</span>();
+}</pre></figure><div class="explain"><h3>Copy the room under one lock</h3><p>startWrite gives the tick exclusive access. While it copies the players and stations, a handler cannot move the patty between them.</p><h3>Queue the finished picture</h3><p>The tick queues the events and the snapshot, then releases the room lock. A broadcaster thread can now send the update to the phones.</p></div></div>
+<footer>Appendix · A05 / 10</footer>
+</section>
+
+<section class="slide lesson" data-title="Who sends the update to the phones?" data-notes="The bounded broadcast queue separates socket writes from the tick.">
+<h2>Who sends the update to the phones?</h2><p class="intro">Each room has a broadcaster thread. It waits for a queued message, then adds a sequence number so clients can tell the order of updates.</p>
+<div class="focus"><figure class="source"><figcaption><strong>RoomBroadcasterThread.run · one pass through the send loop</strong><a href="../../server/src/undercooked/game/RoomBroadcasterThread.java">RoomBroadcasterThread.java · lines 25–39</a></figcaption><pre><span class="syntax-type">Room</span>.<span class="syntax-type">Broadcast</span> broadcast = room.<span class="syntax-call">getBroadcastQueue</span>().<span class="syntax-call">fetchInterruptible</span>();
+<span class="syntax-type">String</span> jsonLine = broadcast.<span class="syntax-call">message</span>().<span class="syntax-call">put</span>(<span class="syntax-string">&quot;seq&quot;</span>, clock.<span class="syntax-call">tick</span>()).<span class="syntax-call">toString</span>();
+<span class="syntax-type">List</span>&lt;<span class="syntax-type">ClientConnection</span>&gt; connections = room.<span class="syntax-call">snapshotConnections</span>();
+<span class="syntax-type">ClientConnection</span> recipient = broadcast.<span class="syntax-call">recipient</span>();
+<span class="syntax-keyword">if</span> (recipient != <span class="syntax-value">null</span>) {
+    <span class="syntax-keyword">if</span> (connections.<span class="syntax-call">contains</span>(recipient)) {
+        recipient.<span class="syntax-call">sendRoomSync</span>(jsonLine, broadcast.<span class="syntax-call">generation</span>());
+    }
+    <span class="syntax-keyword">continue</span>;
+}
+<span class="syntax-keyword">for</span> (<span class="syntax-type">ClientConnection</span> conn : connections) {
+    <span class="syntax-keyword">if</span> (conn.<span class="syntax-call">getCurrentRoom</span>() == room &amp;&amp; conn.<span class="syntax-call">receivesRoomUpdates</span>()) {
+        conn.<span class="syntax-call">sendLine</span>(jsonLine);
+    }
+}</pre></figure><div class="explain"><h3>Choose the recipients</h3><p>snapshotConnections copies the room’s connections. A message with a named recipient goes to that client alone.</p><h3>Send the room update</h3><p>For a shared message, the loop checks each connection and sends to active clients in this room. A slow socket can delay the broadcaster while the game tick keeps running.</p></div></div>
+<footer>Appendix · A06 / 10</footer>
+</section>
+
+<section class="slide lesson" data-title="How the stove test checks the result" data-notes="Repeated rounds give the scheduler different chances to expose a bug. This test acts directly on Java objects.">
+<h2>How the stove test checks the result</h2><p class="intro">The test waits for all four attempts to finish before it looks at the kitchen. It repeats the same setup 400 times.</p>
+<div class="focus"><figure class="source"><figcaption><strong>testSinglePattyContention · wait, count, check</strong><a href="../../server/src/undercooked/tests/StationContentionTest.java">StationContentionTest.java · lines 64–77</a></figcaption><pre><span class="syntax-keyword">for</span> (<span class="syntax-type">Thread</span> t : threads) {
+    t.<span class="syntax-call">join</span>();
+}
+
+<span class="syntax-type">int</span> pattiesHeld = <span class="syntax-value">0</span>;
+<span class="syntax-keyword">for</span> (<span class="syntax-type">Player</span> p : players) {
+    <span class="syntax-keyword">if</span> (p.<span class="syntax-call">getHeldItem</span>() != <span class="syntax-value">null</span> &amp;&amp; p.<span class="syntax-call">getHeldItem</span>().<span class="syntax-call">getType</span>() == <span class="syntax-type">Item</span>.<span class="syntax-type">Type</span>.<span class="syntax-value">COOKED_PATTY</span>) {
+        pattiesHeld++;
+    }
+}
+<span class="syntax-keyword">if</span> (pattiesHeld != <span class="syntax-value">1</span> || stove.<span class="syntax-call">getItem</span>() != <span class="syntax-value">null</span>) {
+    <span class="syntax-keyword">throw</span> <span class="syntax-keyword">new</span> <span class="syntax-call">AssertionError</span>(<span class="syntax-string">&quot;Station contention bug in round &quot;</span> + r
+            + <span class="syntax-string">&quot;: pattiesHeld=&quot;</span> + pattiesHeld + <span class="syntax-string">&quot;, stoveItem=&quot;</span> + stove.<span class="syntax-call">getItem</span>());
+}</pre></figure><div class="explain"><h3>A passing round</h3><p>join() waits for each thread to finish. Exactly one chef must hold a cooked patty and the stove must be empty. Any of the four chefs may win.</p><h3>What a failure looks like</h3><p>Two chefs holding patties means a duplicate. Zero means nobody received the patty. Either count, or an item left on the stove, stops the test and reports the round.</p></div></div>
+<footer>Appendix · A07 / 10</footer>
+</section>
+
+<section class="slide lesson" data-title="What else can go wrong in the kitchen?" data-notes="For the deadline test the times are supplied to the methods. Whichever eligible action removes the order first decides the outcome.">
+<h2>What else can go wrong in the kitchen?</h2><p class="intro">Each test sets up one situation and checks a rule the game must keep.</p>
+<table class="checks"><thead><tr><th>Test</th><th>What runs together</th><th>What must be true</th></tr></thead><tbody><tr><th>Two deliveries</th><td>Four threads serve burgers against one ticket. Repeat 300 times.</td><td>One delivery matches. The board records one completion and has no ticket left.</td></tr><tr><th>Serve or expire</th><td>Two chefs use a time 1 ms before the deadline. A timer uses a time 1 ms after it. Release all three together for 200 rounds.</td><td>Count successful deliveries and expired tickets. Their sum must be one every round. Either outcome is allowed.</td></tr><tr><th>Missing plates</th><td>Four chefs each take and return a plate 40 times. One dishwasher washes the plates.</td><td>After 160 uses, all four plates must be clean and the washing count must be zero.</td></tr></tbody></table>
+<footer>Appendix · A08 / 10</footer>
+</section>
+
+<section class="slide lesson" data-title="Can updates get lost or arrive out of order?" data-notes="A gap between snapshot numbers is allowed. Other room messages also receive a sequence number.">
+<h2>Can updates get lost or arrive out of order?</h2><p class="intro">One test passes numbered items through a small queue. Another starts the server and connects through real TCP sockets on the same computer.</p>
+<table class="checks"><thead><tr><th>Test</th><th>What runs together</th><th>What must be true</th></tr></thead><tbody><tr><th>Queue</th><td>Four producers put 40,000 distinct numbers into an eight-slot buffer. Four consumers take them out.</td><td>Every number must appear exactly once, and the buffer must finish empty.</td></tr><tr><th>TCP rooms</th><td>Eight clients play in two rooms of four. Each sends commands and reads three snapshots.</td><td>For each client, every new snapshot must have a larger sequence number. After disconnect, the server must count zero active clients.</td></tr></tbody></table><p class="under">Run <code>make -C server test</code> from the project root. The recorded run passed all seven suites. <a href="../../CONCURRENCY.md">Test results</a></p>
+<footer>Appendix · A09 / 10</footer>
+</section>
+
+<section class="slide" data-title="Reproduce the stove race" data-notes="Run the automated command to reproduce 400 rounds of four attempts. For a live comparison, start the server with logging, join two phones, drop a raw patty on the same stove and wait until it cooks. Both chefs need empty hands. IDs in the trace vary by session.">
+<h2>Reproduce the stove race</h2>
+  <pre class="terminal"><span class="syntax-call">make</span> <span class="syntax-keyword">-C</span> server jar
+<span class="syntax-call">java</span> <span class="syntax-keyword">-jar</span> server/dist/undercooked-server.jar <span class="syntax-keyword">--log-concurrency</span></pre>
+  <p>Connect two clients to one room. Cook one patty, then have both chefs face the stove and press Grab with empty hands.</p>
+  <div class="recorded">
+    <p>Recorded output from two local TCP clients</p>
+    <pre class="terminal"><span class="syntax-type">[BAKERY]</span> <span class="syntax-call">[ClientHandler-p1]</span> Slot <span class="syntax-value">0</span> holds Player#<span class="syntax-value">0</span> and requests Station#<span class="syntax-value">14</span> (<span class="syntax-string">STOVE</span>)
+<span class="syntax-type">[BAKERY]</span> <span class="syntax-call">[ClientHandler-p1]</span> Slot <span class="syntax-value">0</span> picked up <span class="syntax-string">COOKED_PATTY</span> from Station#<span class="syntax-value">14</span>
+<span class="syntax-type">[BAKERY]</span> <span class="syntax-call">[ClientHandler-p2]</span> Slot <span class="syntax-value">1</span> holds Player#<span class="syntax-value">1</span> and requests Station#<span class="syntax-value">14</span> (<span class="syntax-string">STOVE</span>)</pre>
+  </div>
+  <p class="under">Both handlers request the station lock. Only one picks up the patty. Run <code>make -C server test</code> to repeat the test 400 times.</p>
+      <footer>Appendix · A10 / 10</footer>
+    </section>
+  </div>
+</main>
+
+<!-- Presenter Notes Drawer -->
+<div id="notes-drawer">
+  <div class="notes-lbl">Presenter Notes (Press N to hide)</div>
+  <div id="notes-text"></div>
+</div>
+
+<!-- Minimal Corner Controls -->
+<div id="hud-controls">
+  <button id="btn-prev" title="Previous (←)">←</button>
+
+  <button id="btn-next" title="Next (→)">→</button>
+  <button id="btn-notes" title="Speaker Notes (N)">Notes</button>
+  <button id="btn-grid" title="Overview (G)">Grid</button>
+  <button id="btn-fs" title="Fullscreen (F)">Full</button>
+</div>
+
+<!-- Slide Grid Overview -->
+<div id="overview">
+  <div class="ov-head">
+    <h2 style="color:var(--ink);margin:0;font-size:24px;">Slide Overview (Press G or Esc to close)</h2>
+    <button id="ov-close" style="background:#fffdf8;color:var(--ink);border:1px solid var(--line);padding:6px 14px;border-radius:5px;cursor:pointer;font-family:var(--font-mono);">Close</button>
+  </div>
+  <div class="ov-grid" id="ov-grid"></div>
+</div>
+
+<script>
+  (function () {
+    const slides = Array.from(document.querySelectorAll('.slide'));
+    const deck = document.getElementById('deck');
+    const notesDrawer = document.getElementById('notes-drawer');
+    const notesText = document.getElementById('notes-text');
+    const overview = document.getElementById('overview');
+    const ovGrid = document.getElementById('ov-grid');
+
+    let current = 0;
+
+    function scaleDeck() {
+      if (window.matchMedia('print').matches) return;
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const scale = Math.min(vw / 1280, vh / 720);
+      deck.style.transform = `scale(${scale})`;
+    }
+
+    function show(idx, pushHash = true) {
+      current = Math.max(0, Math.min(slides.length - 1, idx));
+      slides.forEach((s, i) => s.classList.toggle('active', i === current));
+      notesText.textContent = slides[current].dataset.notes || 'No notes for this slide.';
+      if (pushHash) {
+        history.replaceState(null, '', `#${current + 1}`);
+      }
+      document.getElementById('btn-next').disabled = current === lastTalkSlide || current === slides.length - 1;
+      renderOverviewSelection();
+    }
+
+    const lastTalkSlide = slides.findIndex(slide => slide.querySelector('footer').textContent.startsWith('Appendix')) - 1;
+
+    function nextSlide() {
+      if (current !== lastTalkSlide) show(current + 1);
+    }
+
+    function buildOverview() {
+      ovGrid.innerHTML = '';
+      slides.forEach((s, i) => {
+        const item = document.createElement('div');
+        item.className = 'ov-item';
+        item.innerHTML = `<div class="ov-num">${slides[i].querySelector('footer').textContent}</div><div class="ov-title">${s.dataset.title || ''}</div>`;
+        item.addEventListener('click', () => {
+          show(i);
+          overview.classList.remove('open');
+        });
+        ovGrid.appendChild(item);
+      });
+    }
+
+    function renderOverviewSelection() {
+      Array.from(ovGrid.children).forEach((el, i) => {
+        el.classList.toggle('current', i === current);
+      });
+    }
+
+    function parseHash() {
+      const m = window.location.hash.match(/^#(\d+)$/);
+      if (m) {
+        const n = parseInt(m[1], 10) - 1;
+        if (n >= 0 && n < slides.length) return n;
+      }
+      return 0;
+    }
+
+    document.getElementById('btn-prev').addEventListener('click', () => show(current - 1));
+    document.getElementById('btn-next').addEventListener('click', nextSlide);
+    document.getElementById('btn-notes').addEventListener('click', () => notesDrawer.classList.toggle('open'));
+    document.getElementById('btn-grid').addEventListener('click', () => overview.classList.toggle('open'));
+    document.getElementById('ov-close').addEventListener('click', () => overview.classList.remove('open'));
+    document.getElementById('btn-fs').addEventListener('click', () => {
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen?.();
+      } else {
+        document.exitFullscreen?.();
+      }
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        overview.classList.remove('open');
+        notesDrawer.classList.remove('open');
+        return;
+      }
+      if (e.key === 'g' || e.key === 'G') {
+        overview.classList.toggle('open');
+        return;
+      }
+      if (overview.classList.contains('open')) return;
+
+      if (e.key === 'ArrowRight' || e.key === ' ' || e.key === 'PageDown') {
+        e.preventDefault();
+        nextSlide();
+      } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
+        e.preventDefault();
+        show(current - 1);
+      } else if (e.key === 'Home') {
+        show(0);
+      } else if (e.key === 'End') {
+        show(current <= lastTalkSlide ? lastTalkSlide : slides.length - 1);
+      } else if (e.key === 'n' || e.key === 'N') {
+        notesDrawer.classList.toggle('open');
+      } else if (e.key === 'f' || e.key === 'F') {
+        document.getElementById('btn-fs').click();
+      }
+    });
+
+    window.addEventListener('hashchange', () => show(parseHash(), false));
+    window.addEventListener('resize', scaleDeck);
+
+    buildOverview();
+    scaleDeck();
+    show(parseHash(), false);
+  })();
+</script>
+</body>
+</html>

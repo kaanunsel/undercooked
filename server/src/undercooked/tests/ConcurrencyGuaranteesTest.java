@@ -36,6 +36,7 @@ final class ConcurrencyGuaranteesTest {
         testBakeryTicketCarry();
         testPlayerTargetAndSnapshot();
         System.out.println("  [PASS] Mutual exclusion: Bakery ticket carry, locked targeting, coherent room snapshots");
+        testFourChefPlateRelay();
         testChoppingBoardHandoff();
         System.out.println("  [PASS] Chopping board: one advance per tick, handoff and progress retention");
         testRoomResumeAndExpiry();
@@ -147,6 +148,152 @@ final class ConcurrencyGuaranteesTest {
                 room.shutdown();
             }
         }
+    }
+
+    /** All four chefs share the counter just north of the plate dispenser's approach tile. */
+    private static void testFourChefPlateRelay() throws Exception {
+        final int rounds = 100;
+        ManualRoom room = new ManualRoom();
+        ClientConnection[] connections = new ClientConnection[4];
+        Player[] chefs = new Player[4];
+        BufferedReader[] readers = new BufferedReader[4];
+        List<Socket> sockets = new ArrayList<>();
+        long[][] sequences = new long[4][1];
+        int checked = 0;
+        try (ServerSocket listener = new ServerSocket(0)) {
+            for (int i = 0; i < chefs.length; i++) {
+                Socket peer = new Socket("127.0.0.1", listener.getLocalPort());
+                sockets.add(peer);
+                Socket accepted = listener.accept();
+                sockets.add(accepted);
+                peer.setSoTimeout((int) TIMEOUT_MS);
+                readers[i] = new BufferedReader(new InputStreamReader(peer.getInputStream(), StandardCharsets.UTF_8));
+                connections[i] = new ClientConnection("relay" + i, accepted);
+                chefs[i] = room.addPlayer(connections[i]);
+                room.setPlayerReady(connections[i], true);
+            }
+            require(room.startGame(connections[0]) == null, "Could not start plate relay");
+            for (int i = 0; i < chefs.length; i++) {
+                readGameStart(readers[i], sequences[i]);
+                chefs[i].setPosition(10.5, 1.5);
+            }
+
+            for (int round = 1; round <= rounds; round++) {
+                int winner = -1;
+                for (RelayStep step : RelayStep.values()) {
+                    int depositor = winner;
+                    CheckedThread[] workers = new CheckedThread[4];
+                    RelayGate gate = new RelayGate();
+                    for (int i = 0; i < workers.length; i++) {
+                        int slot = i;
+                        workers[i] = new CheckedThread(() -> {
+                            gate.await();
+                            boolean atCounter = step == RelayStep.DEPOSIT
+                                    || (step == RelayStep.RECOVER && slot == depositor);
+                            room.handleMove(connections[slot], 0, 0, atCounter ? 270 : 0);
+                            if (step != RelayStep.FINISH || slot == depositor) {
+                                room.handleInteract(connections[slot]);
+                            }
+                        });
+                    }
+                    gate.await(); // The tick and all four chefs now compete for room access.
+                    room.tick();
+                    for (CheckedThread worker : workers) {
+                        worker.complete();
+                    }
+                    room.tick();
+                    for (int sample = 0; sample < 2; sample++) {
+                        String frame = readBroadcast(readers[0], "STATE_SNAPSHOT", sequences[0]);
+                        for (int i = 1; i < readers.length; i++) {
+                            require(frame.equals(readBroadcast(readers[i], "STATE_SNAPSHOT", sequences[i])),
+                                    "Clients disagree in round " + round + " at " + step);
+                        }
+                        int emptySlot = checkRelayFrame(frame, sample == 1 ? step : null,
+                                "round " + round + ", " + step + ", sample " + sample);
+                        if (step == RelayStep.DEPOSIT && sample == 1) {
+                            winner = emptySlot;
+                        }
+                        checked++;
+                    }
+                }
+            }
+            System.out.println("  [PASS] Four-chef plate relay: " + rounds + " rounds, " + checked
+                    + " snapshots, " + (checked * readers.length) + " client copies; all 4 plates conserved"
+                    + ", exactly 1 counter deposit and 4 clean plates at the end of every round");
+        } finally {
+            for (Socket socket : sockets) {
+                socket.close();
+            }
+            room.shutdown();
+        }
+    }
+
+    private enum RelayStep {
+        TAKE(0, 0), DEPOSIT(0, 1), RECOVER(3, 0), FINISH(4, 0);
+
+        final int clean;
+        final int onCounter;
+
+        RelayStep(int clean, int onCounter) {
+            this.clean = clean;
+            this.onCounter = onCounter;
+        }
+    }
+
+    private static final class RelayGate {
+        private int ready;
+
+        synchronized void await() throws InterruptedException {
+            ready++;
+            if (ready == 5) {
+                notifyAll();
+            }
+            while (ready < 5) {
+                wait();
+            }
+        }
+    }
+
+    /** On the deposit checkpoint the only empty-handed slot identifies the winning chef. */
+    private static int checkRelayFrame(String frame, RelayStep expected, String where) {
+        Map<String, Object> state = MiniJson.parseObject(frame);
+        List<?> players = (List<?>) state.get("players");
+        List<?> stations = (List<?>) state.get("stationItems");
+        int clean = MiniJson.getInt(state, "cleanPlates", -1);
+        int held = 0;
+        int emptySlot = -1;
+        boolean[] seen = new boolean[4];
+        require(players.size() == 4, "Wrong chef count at " + where);
+        for (Object entry : players) {
+            Map<?, ?> player = (Map<?, ?>) entry;
+            int slot = ((Number) player.get("slot")).intValue();
+            require(slot >= 0 && slot < 4 && !seen[slot] && ("relay" + slot).equals(player.get("id")),
+                    "Wrong player identity at " + where);
+            seen[slot] = true;
+            if (player.get("heldItem") == null) {
+                emptySlot = slot;
+            } else {
+                require(isEmptyRelayPlate(player.get("heldItem")), "Unexpected held item at " + where);
+                held++;
+            }
+        }
+        for (Object entry : stations) {
+            Map<?, ?> station = (Map<?, ?>) entry;
+            require(((Number) station.get("x")).intValue() == 10 && ((Number) station.get("y")).intValue() == 0
+                    && isEmptyRelayPlate(station.get("item")), "Unexpected station item at " + where);
+        }
+        require(clean >= 0 && stations.size() <= 1 && clean + held + stations.size() == 4
+                && MiniJson.getInt(state, "washingPlates", -1) == 0, "Plate count mismatch at " + where);
+        if (expected != null) {
+            require(clean == expected.clean && stations.size() == expected.onCounter,
+                    "Wrong plate distribution at " + where + ": clean=" + clean + ", held=" + held);
+        }
+        return emptySlot;
+    }
+
+    private static boolean isEmptyRelayPlate(Object item) {
+        return item instanceof Map<?, ?> value && "PLATE".equals(value.get("type"))
+                && List.of().equals(value.get("contents"));
     }
 
     private static void testChoppingBoardHandoff() throws Exception {
