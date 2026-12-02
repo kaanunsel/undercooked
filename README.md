@@ -29,19 +29,32 @@ java -jar dist/undercooked-server.jar 6789 --log-concurrency
 Run this from the repository root with JDK 21, Terraform, the Google Cloud CLI, Python 3, and Google Cloud application default credentials.
 
 ```bash
-./infra/terraform/deploy.sh
+./infra/scripts/deploy.sh
 ```
 
 The script tests and builds the server, reuses the `undercooked-static-ip` reservation, applies Terraform, uploads the JAR and checks for a TCP welcome message. It prints the IP and port for the mobile clients.
 
 ```bash
-./infra/terraform/destroy.sh              # Removes the game VM and firewall and keeps the reserved IP
-./infra/terraform/destroy.sh --release-ip # Also releases the address
+./infra/scripts/destroy.sh              # Removes the game VM and firewall and keeps the reserved IP
+./infra/scripts/destroy.sh --release-ip # Also releases the address
 ```
 
 Keeping the reservation lets later deploys use the same address. An unused reservation can still incur address charges. Releasing it can change the address shown by the next deployment.
 
-### 3. Mobile Client (Bare React Native — Android APK & iOS)
+### 3. Host a Shift on Your Local Network
+
+On macOS or Linux with JDK 21, GNU Make, and Python 3, run these commands from the repository root.
+
+```bash
+./infra/scripts/local/deploy_local.sh
+./infra/scripts/local/destroy_local.sh  # Stop the local server after the demo
+```
+
+The start script prints the host computer's current IPv4 address and TCP port `6789`. Enter both on every phone's Connect screen. Create a room and share its code for **Join by Code**. A room seats up to four chefs. Run the start script again to see the current address if the network changes. Set `UNDERCOOKED_INTERFACE` to select a specific network interface.
+
+On eduroam, test from a second device using the app. A second laptop with the repository can run `./infra/scripts/local/check_local.sh HOST_IP` to verify the raw TCP welcome message. Campus network rules and the host firewall determine whether other devices can reach the host. If the local address is unreachable, everyone can switch to the VM at `35.198.138.6:6789` and create the room there.
+
+### 4. Mobile Client (Bare React Native — Android APK & iOS)
 ```bash
 cd mobile
 npm install --legacy-peer-deps

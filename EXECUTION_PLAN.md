@@ -83,12 +83,11 @@ undercooked/
 │   ├── assets/sounds/               # Tiny royalty-free / synthesized WAV SFX
 │   └── package.json
 └── infra/
-    └── terraform/                   # Single GCP VM deployment
-        ├── main.tf                  # Compute Engine VM, static IP, firewall, startup script
-        ├── variables.tf             # project_id, region, zone, machine_type, port
-        ├── outputs.tf               # server_ip, server_port, ssh_command
-        ├── terraform.tfvars         # Pre-filled with project-72f15835-9e20-4691-877
-        └── deploy.sh                # Helper: build server jar + scp + restart systemd
+    ├── terraform/                   # Compute Engine VM, static IP, firewall, Terraform inputs and outputs
+    └── scripts/
+        ├── deploy.sh                # Build the server JAR and deploy to the VM
+        ├── destroy.sh               # Remove the cloud VM and firewall
+        └── local/                   # Start, stop, and check a LAN server
 ```
 
 ---
@@ -156,7 +155,7 @@ undercooked/
      - `google_compute_address` (static external IP in `europe-west3` Frankfurt for low latency to Istanbul).
      - `google_compute_firewall` allowing TCP `6789` (and SSH `22`) to tag `undercooked-server`.
      - `google_compute_instance` (`e2-small`, 2 vCPU / 2 GB RAM, Ubuntu 24.04 LTS) with startup script installing `openjdk-21-jre-headless` and configuring `undercooked.service` (`systemd`).
-  2. Write `infra/terraform/deploy.sh` to build `undercooked-server.jar`, upload via `gcloud compute scp`, and restart `undercooked.service`.
+  2. Use `infra/scripts/deploy.sh` to build `undercooked-server.jar`, upload via `gcloud compute scp`, and restart `undercooked.service`.
   3. Update default server host in `mobile/` to the provisioned static IP (still editable on the Connect screen for local dev!).
 - **Exit Criteria**:
   - `terraform validate` and `terraform apply` succeed cleanly.

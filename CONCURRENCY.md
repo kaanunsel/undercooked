@@ -247,6 +247,7 @@ All concurrency primitives, gameplay race conditions, and raw TCP networking are
    - A separate two-chef `Room.handleInteract()` check covered all five crates and the trash bin. Both chefs received distinct items from each crate. At the bin one chef emptied and kept a plate while the other discarded an ingredient.
 6. **`TcpLoadTest`** (`server/src/undercooked/tests/TcpLoadTest.java`) — **PASSED ✅**:
    - `8` concurrent raw TCP `Socket` clients across `2` rooms → lobby, start, concurrent `MOVE`/`INTERACT`/`CHOP`, monotonically ordered `STATE_SNAPSHOT`s, `0` leaked connections on disconnect.
+   - The local launcher advertised the Mac’s eduroam IPv4 address on TCP `6789`. A physical iPhone reached that port, and two raw TCP game clients joined the same room through the advertised address and started a shift.
    - In a separate OpenJDK 21 loopback check, `32` simultaneous TCP clients received distinct IDs from `p1` through `p32`.
    - A separate OpenJDK 21 loopback check had two threads call `sendLine()` on the same connection. All `4,000` JSON lines arrived intact and in per-sender order, including UTF-8 payloads larger than the writer buffer.
    - A two-client TCP loopback check moved chefs by `MOVE`, picked up and dropped a tomato by `INTERACT`, and held `CHOP` on both clients. While both held, each snapshot added 2.5 percentage points of chopping progress. After the first chef released, the second received credit in `CHOP_DONE` and the board snapshot showed `CHOPPED_TOMATO`.

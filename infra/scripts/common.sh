@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-TF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+TF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../terraform" && pwd)"
 PROJECT_ID="project-72f15835-9e20-4691-877"
 REGION="europe-west3"
 ZONE="europe-west3-a"
