@@ -8,10 +8,7 @@ import undercooked.concurrency.Lock;
 import undercooked.concurrency.PetersonLock;
 import undercooked.concurrency.ResourceLocker;
 
-/**
- * Stress tests for mutual exclusion locks (PetersonLock, BakeryLock, HWMutex,
- * BinarySemaphore), LamportClock, and ResourceLocker deadlock-free ordered transfers.
- */
+/** These tests check mutual exclusion, ordered resource transfers, and the logical clock. */
 public final class MutexStressTest {
 
     private static int sharedCounter;
@@ -146,7 +143,7 @@ public final class MutexStressTest {
             final int pid = i;
             threads[i] = new Thread(() -> {
                 for (int k = 0; k < iterationsPerThread; k++) {
-                    // Intentionally pass opposing (a, b) vs (b, a) orders across threads
+                    // Pass the resources in opposite orders to check that the helper still locks them consistently.
                     int idxA = (pid + k) % stations.length;
                     int idxB = (pid + k + 1) % stations.length;
                     MockStation src = (pid % 2 == 0) ? stations[idxA] : stations[idxB];

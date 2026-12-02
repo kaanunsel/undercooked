@@ -28,7 +28,7 @@ import undercooked.game.Station;
 import undercooked.net.ClientConnection;
 import undercooked.net.MiniJson;
 
-/** Controlled schedules for the failures missed by the finite stress tests. */
+/** These tests control thread order to check races that random scheduling might miss. */
 final class ConcurrencyGuaranteesTest {
     private static final long TIMEOUT_MS = 3000;
 
@@ -36,6 +36,8 @@ final class ConcurrencyGuaranteesTest {
         testBakeryTicketCarry();
         testPlayerTargetAndSnapshot();
         System.out.println("  [PASS] Mutual exclusion: Bakery ticket carry, locked targeting, coherent room snapshots");
+        testChoppingBoardHandoff();
+        System.out.println("  [PASS] Chopping board: one advance per tick, handoff and progress retention");
 
         testRoomShutdownDuringReadWait();
         testInterruptedSemaphoreWaits();
@@ -138,6 +140,68 @@ final class ConcurrencyGuaranteesTest {
                     }
                     transfer.complete();
                 }
+            } finally {
+                room.shutdown();
+            }
+        }
+    }
+
+    private static void testChoppingBoardHandoff() throws Exception {
+        try (ServerSocket listener = new ServerSocket(0);
+             Socket peer0 = new Socket("127.0.0.1", listener.getLocalPort());
+             Socket accepted0 = listener.accept();
+             Socket peer1 = new Socket("127.0.0.1", listener.getLocalPort());
+             Socket accepted1 = listener.accept()) {
+            ManualRoom room = new ManualRoom();
+            try {
+                Player chef0 = room.addPlayer(new ClientConnection("p0", accepted0));
+                Player chef1 = room.addPlayer(new ClientConnection("p1", accepted1));
+                room.setPlayerReady("p0", true);
+                room.setPlayerReady("p1", true);
+                require(room.startGame("p0") == null, "Could not start chopping test shift");
+                Station board = room.getMap().getStationAt(0, 2);
+
+                chef1.setPosition(8.5, 1.5);
+                room.handleMove("p1", 0, 0, "N");
+                room.handleInteract("p1");
+                chef0.setPosition(1.5, 2.5);
+                chef1.setPosition(1.5, 2.5);
+                room.handleMove("p0", 0, 0, "W");
+                room.handleMove("p1", 0, 0, "W");
+                room.handleInteract("p1");
+                require(board.getItem() != null && board.getItem().getType() == Item.Type.RAW_TOMATO,
+                        "Test chef did not drop a raw tomato");
+
+                room.handleChop("p1", true);
+                room.tick();
+                room.handleChop("p0", true);
+                room.tick();
+                require(board.getChopProgressMs() == 100, "A second chef accelerated the active board");
+                require(field(board, "chopOwner") == chef1, "A lower seat displaced the active chef");
+
+                room.handleChop("p1", false);
+                room.tick();
+                require(board.getChopProgressMs() == 150, "Holding chef did not take over after release");
+                require(field(board, "chopOwner") == chef0, "Release did not transfer ownership");
+                room.handleChop("p1", true);
+                room.handleMove("p0", 0, 0, "E");
+                room.tick();
+                require(board.getChopProgressMs() == 200, "Holding chef did not take over when owner turned away");
+
+                room.handleMove("p0", 0, 0, "W");
+                room.tick();
+                require(board.getChopProgressMs() == 250, "Returning chef accelerated an occupied board");
+                room.removePlayer("p1");
+                room.tick();
+                require(board.getChopProgressMs() == 300, "Holding chef did not take over after disconnect");
+
+                for (int i = 0; i < 34; i++) {
+                    room.tick();
+                }
+                require(board.getItem().getType() == Item.Type.CHOPPED_TOMATO
+                                && chef0.getItemsChopped() == 1 && chef1.getItemsChopped() == 0
+                                && field(board, "chopOwner") == null,
+                        "Chop completion was not credited once to the finishing chef");
             } finally {
                 room.shutdown();
             }
@@ -363,7 +427,7 @@ final class ConcurrencyGuaranteesTest {
             action.run();
             throw new AssertionError("Expected cancellation of " + name);
         } catch (InterruptedException expected) {
-            // Expected cancellation.
+            // The test expects this operation to be cancelled.
         }
     }
 

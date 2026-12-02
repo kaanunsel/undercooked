@@ -3,13 +3,8 @@ package undercooked.concurrency;
 import java.util.Arrays;
 
 /**
- * Lamport's Bakery Algorithm for N threads (CMPE 436 lecture2.pdf p.31-33).
- * Satisfies Mutual Exclusion, Progress, and Starvation-Freedom (FIFO fairness).
- *
- * Designed for bounded room thread slots (e.g., N = 6: 4 players + GameTick + Dishwasher).
- * Uses volatile per-slot wrapper objects (plain Java language keyword only) for JMM
- * happens-before visibility across CPU cores. Tickets grow by adding digits, so
- * their ordering survives sustained contention across integer boundaries.
+ * Lamport’s Bakery algorithm gives each thread slot a ticket. Volatile fields publish ticket
+ * choices to other threads. Tickets can grow without wrapping around.
  */
 public class BakeryLock implements Lock {
 
@@ -45,7 +40,7 @@ public class BakeryLock implements Lock {
     public void requestCS(int pid) {
         validatePid(pid);
 
-        // Step 1: Doorway - pick a ticket strictly greater than all currently visible tickets
+        // Choose a ticket larger than every visible ticket.
         choosing[pid].value = true;
         int[] max = null;
         for (int j = 0; j < numThreads; j++) {
@@ -58,7 +53,7 @@ public class BakeryLock implements Lock {
         number[pid].value = ownTicket;
         choosing[pid].value = false;
 
-        // Step 2: Wait until every other thread with a smaller (number[j], j) finishes
+        // Wait for smaller tickets. If two tickets match, the smaller thread slot goes first.
         for (int j = 0; j < numThreads; j++) {
             if (j == pid) {
                 continue;

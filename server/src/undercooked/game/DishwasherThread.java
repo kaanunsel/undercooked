@@ -1,9 +1,8 @@
 package undercooked.game;
 
 /**
- * Explicit Consumer worker thread for the dirty-plate CountingSemaphore (Scenario C5).
- * Sleeps with zero CPU until a served dish signals dirtyPlates.V(), washes the plate
- * for 4 seconds, and returns a clean plate to PLATE_DISPENSER.
+ * The dishwasher waits for a dirty plate, washes it for four seconds, and returns it to the
+ * dispenser.
  */
 public class DishwasherThread extends Thread {
 
@@ -33,7 +32,7 @@ public class DishwasherThread extends Thread {
                 if (room.getStateMonitor().isClosed()) {
                     break;
                 }
-                // Shift ended or reset; loop back and wait on RoomStateMonitor
+                // Wait for the next shift to start.
             }
         }
     }

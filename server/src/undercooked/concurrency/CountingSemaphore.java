@@ -1,6 +1,6 @@
 package undercooked.concurrency;
 
-/** Counting semaphore with FIFO admission under a Java monitor. */
+/** This semaphore hands out permits in arrival order under a Java monitor. */
 public class CountingSemaphore {
     private final FairWaitQueue waiters = new FairWaitQueue();
     private final int capacity;

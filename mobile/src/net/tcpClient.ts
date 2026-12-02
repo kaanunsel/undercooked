@@ -1,14 +1,14 @@
 import TcpSocket from 'react-native-tcp-socket';
 import type { ClientMessage, ServerMessage } from '../types/protocol';
 
+export const DEFAULT_SERVER_HOST = '35.198.138.6';
+
 type MessageListener = (msg: ServerMessage) => void;
 type StatusListener = (connected: boolean, error?: string) => void;
 
 /**
- * Native raw TCP socket client matching CMPE 436 lecture4-2.pdf TCPClient:
- * - Connects directly to our plain-Java ServerSocket (default port 6789)
- * - Writes newline-delimited UTF-8 JSON lines
- * - Buffers incoming TCP byte stream chunks and splits on '\n'
+ * This client sends one JSON message per line. It keeps leftover bytes until a full line
+ * arrives.
  */
 class UndercookedTcpClient {
   private socket: ReturnType<typeof TcpSocket.createConnection> | null = null;
@@ -36,7 +36,7 @@ class UndercookedTcpClient {
       this.rxBuffer += text;
 
       const lines = this.rxBuffer.split('\n');
-      // Keep the last possibly-incomplete chunk for the next TCP data event
+      // Save any unfinished line for the next read.
       this.rxBuffer = lines.pop() ?? '';
 
       for (const rawLine of lines) {
@@ -86,7 +86,7 @@ class UndercookedTcpClient {
       try {
         this.socket.destroy();
       } catch {
-        // Ignore close errors
+        // The connection is being discarded.
       }
       this.socket = null;
     }

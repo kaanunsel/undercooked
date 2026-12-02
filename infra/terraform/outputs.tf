@@ -1,6 +1,6 @@
 output "server_ip" {
   description = "Static external IP of the Undercooked TCP server"
-  value       = google_compute_address.undercooked_ip.address
+  value       = data.google_compute_address.undercooked_ip.address
 }
 
 output "server_port" {

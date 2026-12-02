@@ -1,9 +1,8 @@
 package undercooked.game;
 
 /**
- * Explicit 20 Hz simulation worker thread (BakeryLock slot = 4).
- * Advances player movement, chopping progress, stove cook/burn timers,
- * order expiry, shift countdown, and enqueues consistent snapshots.
+ * The game tick moves players, advances kitchen timers, expires orders, and queues a room
+ * snapshot.
  */
 public class GameTickThread extends Thread {
 
@@ -36,7 +35,7 @@ public class GameTickThread extends Thread {
                 if (room.getStateMonitor().isClosed()) {
                     break;
                 }
-                // Shift ended or restarted; re-check RoomStateMonitor
+                // Check the room state before running another tick.
             }
         }
     }

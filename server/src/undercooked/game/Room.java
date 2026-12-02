@@ -9,20 +9,15 @@ import undercooked.net.ClientConnection;
 import undercooked.net.MiniJson;
 
 /**
- * Authoritative multiplayer kitchen room orchestrating all CMPE 436 concurrency primitives:
- * - RoomStateMonitor (Java Monitor: lobby wait/notifyAll)
- * - FIFO ReadersWritersLock (exclusive snapshots and lifecycle changes)
- * - Per-Player & Per-Station BakeryLock + ResourceLocker ascending lock ordering
- * - OrderBoard (Producer-Consumer Bounded Buffer + atomic completion/expiry)
- * - PlatePool (CountingSemaphore + DishwasherThread event ordering)
- * - BroadcastQueue (BoundedBuffer MPSC fan-out to RoomBroadcasterThread)
+ * The room owns the kitchen state and its worker threads. A room lock protects membership and
+ * snapshots. Player and station locks protect individual changes during gameplay.
  */
 public class Room {
 
     public static final int MAX_PLAYERS = 4;
     public static final int TICK_THREAD_SLOT = 4;
     public static final int DISHWASHER_THREAD_SLOT = 5;
-    public static final int MAX_THREAD_SLOTS = 6; // 0..3 players, 4 tick, 5 dishwasher
+    public static final int MAX_THREAD_SLOTS = 6; // Players use slots zero to three. The tick and dishwasher use slots four and five.
 
     private final String roomCode;
     private final RoomStateMonitor stateMonitor = new RoomStateMonitor();
@@ -57,10 +52,6 @@ public class Room {
         this.dishwasherThread.start();
         this.broadcasterThread.start();
     }
-
-    // =========================================================================
-    // Lobby & Membership (guarded by ReadersWritersLock write lock)
-    // =========================================================================
 
     public Player addPlayer(ClientConnection conn) {
         Player joined = null;
@@ -105,7 +96,10 @@ public class Room {
         try {
             for (int i = 0; i < MAX_PLAYERS; i++) {
                 if (seats[i] != null && seats[i].getPlayerId().equals(playerId)) {
-                    // If player was carrying a plate, recycle it so plate conservation holds
+                    for (Station board : map.getChoppingBoards()) {
+                        board.releaseChop(seats[i]);
+                    }
+                    // Return a plate left in the departing chef’s hands.
                     Item held = seats[i].getHeldItem();
                     if (held != null && held.isPlate()) {
                         platePool.returnCleanPlateImmediate();
@@ -175,9 +169,6 @@ public class Room {
                 for (Player p : seats) {
                     if (p != null) {
                         count++;
-                        if (count > 1 && !p.isReady() && st == RoomStateMonitor.State.WAITING) {
-                            // Check all non-host players or all players ready when >1 player
-                        }
                     }
                 }
                 if (count > 1 && st == RoomStateMonitor.State.WAITING) {
@@ -243,10 +234,6 @@ public class Room {
         }
     }
 
-    // =========================================================================
-    // Player Gameplay Commands (ClientHandlerThread)
-    // =========================================================================
-
     public void handleMove(String playerId, double dx, double dy, String facing) {
         rwLock.startRead();
         try {
@@ -264,7 +251,15 @@ public class Room {
         try {
             Player player = findPlayerUnlocked(playerId);
             if (player != null && stateMonitor.isPlaying()) {
-                ResourceLocker.withLock(player.getSlot(), player, () -> player.setChopping(active));
+                int pid = player.getSlot();
+                ResourceLocker.withLock(pid, player, () -> {
+                    player.setChopping(active);
+                    if (!active) {
+                        for (Station board : map.getChoppingBoards()) {
+                            ResourceLocker.withLock(pid, board, () -> board.releaseChop(player));
+                        }
+                    }
+                });
             }
         } finally {
             rwLock.endRead();
@@ -287,9 +282,11 @@ public class Room {
                     return;
                 }
                 if (station.hasInteractionLock()) {
-                    ConcurrencyLogger.log("BAKERY",
-                            "Slot " + pid + " holds Player#" + player.getResourceId()
-                                    + " and requests Station#" + station.getResourceId() + " (" + station.getType() + ")");
+                    if (ConcurrencyLogger.isEnabled()) {
+                        ConcurrencyLogger.log("BAKERY",
+                                "Slot " + pid + " holds Player#" + player.getResourceId()
+                                        + " and requests Station#" + station.getResourceId() + " (" + station.getType() + ")");
+                    }
                     ResourceLocker.withLock(pid, station, () -> performInteractionLocked(player, station, pendingEvents));
                 } else {
                     performInteractionLocked(player, station, pendingEvents);
@@ -307,7 +304,6 @@ public class Room {
         Item held = player.getHeldItem();
         Station.Type st = station.getType();
 
-        // 1. Infinite Ingredient Crates
         if (station.isCrate()) {
             if (held == null) {
                 player.setHeldItem(station.spawnCrateItem());
@@ -322,7 +318,6 @@ public class Room {
             return;
         }
 
-        // 2. Plate Dispenser (Finite PlatePool CountingSemaphore)
         if (st == Station.Type.PLATE_DISPENSER) {
             if (held == null) {
                 if (platePool.tryTakeCleanPlate()) {
@@ -349,7 +344,6 @@ public class Room {
             return;
         }
 
-        // 3. Trash Bin
         if (st == Station.Type.TRASH_BIN) {
             if (held != null) {
                 if (held.isPlate()) {
@@ -362,7 +356,6 @@ public class Room {
             return;
         }
 
-        // 4. Serving Window (Atomic OrderBoard Completion + Dishwasher Signal)
         if (st == Station.Type.SERVING_WINDOW) {
             if (held != null && held.isPlate() && !held.isEmptyPlate()) {
                 Item dish = held;
@@ -385,19 +378,20 @@ public class Room {
             return;
         }
 
-        // 5. Counters, Chopping Boards, and Stoves
         if (station.canHoldItems()) {
             Item stationItem = station.getItem();
 
-            // Pick up from station
             if (held == null && stationItem != null) {
                 player.setHeldItem(stationItem);
                 station.setItem(null);
+                if (ConcurrencyLogger.isEnabled()) {
+                    ConcurrencyLogger.log("BAKERY", "Slot " + player.getSlot() + " picked up "
+                            + stationItem.getType() + " from Station#" + station.getResourceId());
+                }
                 pendingEvents.add(buildEventJson("PICKUP", player.getPlayerId(), stationItem.getType().name(), 0));
                 return;
             }
 
-            // Drop onto empty station
             if (held != null && stationItem == null) {
                 if (st == Station.Type.STOVE && !held.isCookable()) {
                     pendingEvents.add(buildEventJson("TOAST", player.getPlayerId(),
@@ -414,7 +408,6 @@ public class Room {
                 return;
             }
 
-            // Combine / Plate (both directions supported)
             if (held != null && stationItem != null) {
                 if (held.isPlate() && Item.isPlateableIngredient(stationItem.getType())
                         && held.canAddToPlate(stationItem.getType())) {
@@ -437,10 +430,6 @@ public class Room {
         }
     }
 
-    // =========================================================================
-    // 20 Hz Simulation Tick (GameTickThread, slot = 4)
-    // =========================================================================
-
     public void stepSimulation(long dtMs, long nowMs) {
         double dtSec = dtMs / 1000.0;
         List<MiniJson.Obj> pendingEvents = new ArrayList<>();
@@ -450,14 +439,16 @@ public class Room {
                 return;
             }
 
-            // 1. Read input, update position, and resolve chopping under one player lock.
+            // Move each chef before checking which board they face.
             for (Player player : seats) {
                 if (player != null) {
-                    ResourceLocker.withLock(TICK_THREAD_SLOT, player, () -> stepPlayer(player, dtMs, dtSec, pendingEvents));
+                    ResourceLocker.withLock(TICK_THREAD_SLOT, player, () -> movePlayer(player, dtSec));
                 }
             }
+            for (Station board : map.getChoppingBoards()) {
+                stepChoppingBoard(board, dtMs, pendingEvents);
+            }
 
-            // 2. Advance stove cooking & burning timers (BakeryLock slot = 4)
             for (Station stove : map.getStoves()) {
                 stove.getLock().requestCS(TICK_THREAD_SLOT);
                 try {
@@ -483,7 +474,6 @@ public class Room {
                 }
             }
 
-            // 3. Atomic expiry check on OrderBoard
             List<Order> expired = orderBoard.expireOverdueOrders(nowMs);
             for (Order o : expired) {
                 pendingEvents.add(buildEventJson("ORDER_EXPIRED", null,
@@ -514,7 +504,7 @@ public class Room {
         }
     }
 
-    private void stepPlayer(Player player, long dtMs, double dtSec, List<MiniJson.Obj> pendingEvents) {
+    private void movePlayer(Player player, double dtSec) {
         double dx = player.getInputDx();
         double dy = player.getInputDy();
         if (Math.abs(dx) > 0.02 || Math.abs(dy) > 0.02) {
@@ -527,28 +517,68 @@ public class Room {
                 player.setPosition(player.getX(), nextY);
             }
         }
+    }
 
-        if (!player.isChopping()) {
-            return;
-        }
-        Station target = map.getFacingStation(player.getX(), player.getY(), player.getFacing());
-        if (target == null || target.getType() != Station.Type.CHOPPING_BOARD) {
-            return;
-        }
-        ResourceLocker.withLock(TICK_THREAD_SLOT, target, () -> {
-            Item item = target.getItem();
+    private void stepChoppingBoard(Station board, long dtMs, List<MiniJson.Obj> pendingEvents) {
+        Player owner;
+        board.getLock().requestCS(TICK_THREAD_SLOT);
+        try {
+            Item item = board.getItem();
             if (item == null || !item.isChoppable()) {
                 return;
             }
-            double nextProgress = target.getChopProgressMs() + dtMs;
-            if (nextProgress >= Station.CHOP_TIME_MS) {
-                item.setType(item.choppedResult());
-                target.setChopProgressMs(0.0);
-                player.incrementItemsChopped();
-                pendingEvents.add(buildEventJson("CHOP_DONE", player.getPlayerId(), item.getType().name(), 0));
-            } else {
-                target.setChopProgressMs(nextProgress);
+            owner = board.getChopOwner();
+        } finally {
+            board.getLock().releaseCS(TICK_THREAD_SLOT);
+        }
+
+        if (owner != null) {
+            if (tryAdvanceChop(board, owner, true, dtMs, pendingEvents)) {
+                return;
             }
+            ResourceLocker.withLock(TICK_THREAD_SLOT, board, () -> board.releaseChop(owner));
+        }
+        for (Player player : seats) {
+            if (player != null && tryAdvanceChop(board, player, false, dtMs, pendingEvents)) {
+                return;
+            }
+        }
+    }
+
+    private boolean tryAdvanceChop(Station board, Player player, boolean retainingOwnership,
+                                   long dtMs, List<MiniJson.Obj> pendingEvents) {
+        return ResourceLocker.callWithOrderedLocks(TICK_THREAD_SLOT, player, board, () -> {
+            if (!player.isChopping() || map.getFacingStation(player.getX(), player.getY(), player.getFacing()) != board) {
+                return false;
+            }
+            // A release or item transfer can clear the owner after we first read it.
+            Player expectedOwner = retainingOwnership ? player : null;
+            Item item = board.getItem();
+            if (board.getChopOwner() != expectedOwner || item == null || !item.isChoppable()) {
+                return false;
+            }
+            double nextProgress = board.getChopProgressMs() + dtMs;
+            if (nextProgress < Station.CHOP_TIME_MS) {
+                if (!retainingOwnership) {
+                    board.setChopOwner(player);
+                    if (ConcurrencyLogger.isEnabled()) {
+                        ConcurrencyLogger.log("CHOP", "Slot " + player.getSlot() + " claimed Board#"
+                                + board.getResourceId() + " at " + (long) board.getChopProgressMs() + " ms");
+                    }
+                }
+                board.setChopProgressMs(nextProgress);
+                return true;
+            }
+            item.setType(item.choppedResult());
+            board.setChopOwner(null);
+            board.setChopProgressMs(0.0);
+            player.incrementItemsChopped();
+            if (ConcurrencyLogger.isEnabled()) {
+                ConcurrencyLogger.log("CHOP", "Slot " + player.getSlot() + " finished "
+                        + item.getType() + " on Board#" + board.getResourceId());
+            }
+            pendingEvents.add(buildEventJson("CHOP_DONE", player.getPlayerId(), item.getType().name(), 0));
+            return true;
         });
     }
 
@@ -596,10 +626,6 @@ public class Room {
         }
         return 0;
     }
-
-    // =========================================================================
-    // Serialization & Broadcasting
-    // =========================================================================
 
     // The caller holds room write access, excluding transfers between entities.
     private MiniJson.Obj buildSnapshotUnlocked(long nowMs, long timeLeftMs) {
@@ -674,7 +700,7 @@ public class Room {
     }
 
     private void enqueueBroadcast(MiniJson.Obj message) {
-        // A full queue drops this message. Producers do not wait for socket I/O.
+        // Drop this message if the queue is full so a slow socket cannot hold up the tick.
         broadcastQueue.tryDeposit(message);
     }
 
@@ -739,7 +765,6 @@ public class Room {
         }
     }
 
-    // Accessors
     public String getRoomCode() {
         return roomCode;
     }

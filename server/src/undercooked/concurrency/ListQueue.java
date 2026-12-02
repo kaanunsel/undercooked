@@ -1,9 +1,6 @@
 package undercooked.concurrency;
 
-/**
- * Thread-safe unbounded FIFO queue built as a Java Monitor
- * directly matching CMPE 436 lecture3-semaphore-monitor.pdf p.61.
- */
+/** This unbounded queue uses a Java monitor and returns items in arrival order. */
 public class ListQueue<T> {
 
     private static final class Node<T> {

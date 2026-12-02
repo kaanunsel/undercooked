@@ -1,8 +1,6 @@
 package undercooked.concurrency;
 
-/**
- * Software simulation of hardware Test-And-Set instruction (CMPE 436 lecture2.pdf p.41).
- */
+/** This class uses a synchronized method to simulate the hardware test-and-set instruction. */
 public class TestAndSet {
 
     private int myValue = 0; // 0 = unlocked, 1 = locked

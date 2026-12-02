@@ -6,8 +6,8 @@ import undercooked.net.ClientConnection;
 import undercooked.net.MiniJson;
 
 /**
- * Explicit Consumer worker thread draining the room's BoundedBuffer<MiniJson.Obj> BroadcastQueue
- * (Scenario C7) so slow TCP writes never stall kitchen simulation or station locks.
+ * This worker reads updates from a bounded queue and sends them to the players. It releases
+ * room access before writing to sockets.
  */
 public class RoomBroadcasterThread extends Thread {
 

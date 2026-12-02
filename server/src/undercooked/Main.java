@@ -4,8 +4,8 @@ import undercooked.game.ConcurrencyLogger;
 import undercooked.net.UndercookedServer;
 
 /**
- * Entry point for the Undercooked plain-Java multithreaded TCP game server.
- * Usage: java -jar undercooked-server.jar [port] [--log-concurrency]
+ * This class starts the game server. The command accepts a port and an optional --log-
+ * concurrency flag.
  */
 public final class Main {
 

@@ -7,10 +7,8 @@ import undercooked.game.OrderBoard;
 import undercooked.game.Recipe;
 
 /**
- * Stress tests for OrderBoard (Scenarios C3 & C4):
- * 1. Duplicate order completion prevention (4 chefs racing for 1 active order)
- * 2. Simultaneous completion vs expiry race (never both, never twice)
- * 3. Producer-Consumer blocking on emptySlots CountingSemaphore when 5/5 orders active
+ * These tests check fixed recipe points, competing deliveries, delivery versus expiry, and the
+ * order board’s capacity limit.
  */
 public final class DuplicateOrderRaceTest {
 
@@ -37,6 +35,7 @@ public final class DuplicateOrderRaceTest {
     }
 
     public static void runAll() throws Exception {
+        testFixedRecipePoints();
         testDuplicateCompletionPrevention(300);
         testCompletionVsExpiryRace(200);
         testBoundedProducerBlocking();
@@ -47,6 +46,21 @@ public final class DuplicateOrderRaceTest {
         plate.addToPlate(Item.Type.BUN);
         plate.addToPlate(Item.Type.COOKED_PATTY);
         return plate;
+    }
+
+    private static void testFixedRecipePoints() {
+        OrderBoard board = new OrderBoard();
+        long now = 1000L;
+        for (int delivery = 1; delivery <= 3; delivery++) {
+            Order order = board.tryAddOrder(Recipe.BURGER, now);
+            long servedAt = delivery == 2 ? order.getDeadlineMs() - 1 : now + 1;
+            OrderBoard.ServeResult result = board.tryCompleteOrder(makePlatedBurger(), servedAt);
+            int points = Recipe.BURGER.getBasePoints();
+            if (!result.matched || result.pointsDelta != points || board.getScore() != delivery * points) {
+                throw new AssertionError("Every on-time burger should award " + points + " points.");
+            }
+            now = servedAt + 1;
+        }
     }
 
     private static void testDuplicateCompletionPrevention(int rounds) throws InterruptedException {
@@ -190,7 +204,7 @@ public final class DuplicateOrderRaceTest {
             throw new AssertionError("Producer did NOT block when OrderBoard was 5/5 full!");
         }
 
-        // Complete 1 order -> must wake producer via emptySlots.V()
+        // Complete an order to free a slot and wake the producer.
         OrderBoard.ServeResult res = board.tryCompleteOrder(makePlatedBurger(), now + 100);
         if (!res.matched) {
             throw new AssertionError("Expected burger match");

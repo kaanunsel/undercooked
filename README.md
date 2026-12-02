@@ -17,7 +17,7 @@ A 2D multiplayer cooperative cooking game (inspired by *Overcooked*) built for *
 ### 1. Java TCP Server & Concurrency Stress Tests
 ```bash
 cd server
-make test          # Verifies 0 java.util.concurrent imports + runs all 6 stress test suites
+make test          # Checks for java.util.concurrent imports and runs all 7 test suites
 make jar           # Builds dist/undercooked-server.jar
 make run           # Starts TCP server on port 6789
 # Live classroom demo with concurrency event logging:
@@ -25,12 +25,21 @@ java -jar dist/undercooked-server.jar 6789 --log-concurrency
 ```
 
 ### 2. Deploy Single VM to GCP (Terraform)
+
+Run this from the repository root with JDK 21, Terraform, the Google Cloud CLI, Python 3, and Google Cloud application default credentials.
+
 ```bash
-cd infra/terraform
-terraform init
-terraform apply    # Provisions e2-small VM, static IP, TCP :6789 firewall, OpenJDK 21 + systemd
-./deploy.sh        # Builds JAR, uploads via gcloud scp, restarts undercooked.service
+./infra/terraform/deploy.sh
 ```
+
+The script tests and builds the server, reuses the `undercooked-static-ip` reservation, applies Terraform, uploads the JAR and checks for a TCP welcome message. It prints the IP and port for the mobile clients.
+
+```bash
+./infra/terraform/destroy.sh              # Removes the game VM and firewall and keeps the reserved IP
+./infra/terraform/destroy.sh --release-ip # Also releases the address
+```
+
+Keeping the reservation lets later deploys use the same address. An unused reservation can still incur address charges. Releasing it can change the address shown by the next deployment.
 
 ### 3. Mobile Client (Bare React Native — Android APK & iOS)
 ```bash
@@ -46,6 +55,16 @@ cd android && ./gradlew assembleRelease
 cd ios && pod install && cd ..
 npx react-native run-ios
 ```
+
+For a signed iPhone Release build, run this from the repository root with the iPhone registered to the Xcode signing team.
+
+```bash
+xcodebuild -workspace mobile/ios/Undercooked.xcworkspace -scheme Undercooked \
+  -configuration Release -destination 'generic/platform=iOS' \
+  -derivedDataPath mobile/ios/build/device -allowProvisioningUpdates build
+```
+
+Device Hub can install `mobile/ios/build/device/Build/Products/Release-iphoneos/Undercooked.app` on the registered iPhone.
 
 ## Documentation
 - [AGENTS.md](AGENTS.md) — Hard course constraints, local CMPE 436 slide references, and development guidelines.

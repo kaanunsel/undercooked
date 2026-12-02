@@ -5,10 +5,7 @@ import java.util.Collections;
 import java.util.List;
 import undercooked.net.MiniJson;
 
-/**
- * 12x8 top-down cooperative kitchen grid matching GAME_DESIGN.md section 2.2.
- * Assigns deterministic unique resourceIds (10..49) to all stations.
- */
+/** The map defines the kitchen grid and gives each shared station a stable resource ID. */
 public class KitchenMap {
 
     public static final int WIDTH = 12;
@@ -24,12 +21,12 @@ public class KitchenMap {
     private final Station[][] grid = new Station[HEIGHT][WIDTH];
     private final List<Station> uniqueStations = new ArrayList<>();
     private final List<Station> stoves = new ArrayList<>();
-    private final List<Station> tileEntries = new ArrayList<>(); // includes both serving window tiles for rendering
+    private final List<Station> choppingBoards = new ArrayList<>();
+    private final List<Station> tileEntries = new ArrayList<>(); // The renderer needs an entry for each serving tile.
 
     public KitchenMap(int maxThreadSlots) {
         int nextId = 10;
 
-        // Row 0: [W][B][M][C][S0][S1][C][L][T][H][C][W]
         Station.Type[] row0 = {
                 Station.Type.WALL,
                 Station.Type.CRATE_BUN,
@@ -48,37 +45,30 @@ public class KitchenMap {
             nextId = place(x, 0, row0[x], nextId, maxThreadSlots);
         }
 
-        // Row 1: [C] . . . . . . . . . . [P]
         nextId = place(0, 1, Station.Type.COUNTER, nextId, maxThreadSlots);
         nextId = place(11, 1, Station.Type.PLATE_DISPENSER, nextId, maxThreadSlots);
 
-        // Row 2: [CB0] . . . . . . . . . . [C]
         nextId = place(0, 2, Station.Type.CHOPPING_BOARD, nextId, maxThreadSlots);
         nextId = place(11, 2, Station.Type.COUNTER, nextId, maxThreadSlots);
 
-        // Row 3: [CB1] . . . [C] [C] . . . . . [SV]
         nextId = place(0, 3, Station.Type.CHOPPING_BOARD, nextId, maxThreadSlots);
         nextId = place(4, 3, Station.Type.COUNTER, nextId, maxThreadSlots);
         nextId = place(5, 3, Station.Type.COUNTER, nextId, maxThreadSlots);
         Station servingWindow = new Station(nextId++, 11, 3, Station.Type.SERVING_WINDOW, maxThreadSlots);
         grid[3][11] = servingWindow;
-        grid[4][11] = servingWindow; // Both (11,3) and (11,4) share one logical serving station
+        grid[4][11] = servingWindow; // The two tiles share one serving station.
         uniqueStations.add(servingWindow);
         tileEntries.add(servingWindow);
         tileEntries.add(new Station(servingWindow.getResourceId(), 11, 4, Station.Type.SERVING_WINDOW, maxThreadSlots));
 
-        // Row 4: [C] . . . . . . . . . . [SV]
         nextId = place(0, 4, Station.Type.COUNTER, nextId, maxThreadSlots);
 
-        // Row 5: [C] . . . . . . . . . . [C]
         nextId = place(0, 5, Station.Type.COUNTER, nextId, maxThreadSlots);
         nextId = place(11, 5, Station.Type.COUNTER, nextId, maxThreadSlots);
 
-        // Row 6: [TR] . . . . . . . . . . [C]
         nextId = place(0, 6, Station.Type.TRASH_BIN, nextId, maxThreadSlots);
         nextId = place(11, 6, Station.Type.COUNTER, nextId, maxThreadSlots);
 
-        // Row 7: [W][C][C][C][C][C][C][C][C][C][C][W]
         nextId = place(0, 7, Station.Type.WALL, nextId, maxThreadSlots);
         for (int x = 1; x <= 10; x++) {
             nextId = place(x, 7, Station.Type.COUNTER, nextId, maxThreadSlots);
@@ -93,6 +83,8 @@ public class KitchenMap {
         tileEntries.add(s);
         if (type == Station.Type.STOVE) {
             stoves.add(s);
+        } else if (type == Station.Type.CHOPPING_BOARD) {
+            choppingBoards.add(s);
         }
         return id + 1;
     }
@@ -152,6 +144,10 @@ public class KitchenMap {
 
     public List<Station> getStoves() {
         return Collections.unmodifiableList(stoves);
+    }
+
+    List<Station> getChoppingBoards() {
+        return Collections.unmodifiableList(choppingBoards);
     }
 
     public void resetAllStations() {

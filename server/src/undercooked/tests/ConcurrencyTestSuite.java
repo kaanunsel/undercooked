@@ -1,9 +1,8 @@
 package undercooked.tests;
 
 /**
- * Standalone plain-Java stress test runner for all CMPE 436 concurrency primitives,
- * gameplay race conditions, and multithreaded raw TCP ServerSocket networking.
- * Includes a plain-Thread watchdog so any deadlock fails loudly instead of hanging.
+ * This runner checks locks, gameplay races, and TCP connections. A watchdog stops the run if it
+ * takes too long.
  */
 public final class ConcurrencyTestSuite {
 
@@ -23,7 +22,7 @@ public final class ConcurrencyTestSuite {
                 });
                 System.exit(2);
             } catch (InterruptedException ignored) {
-                // Normal completion cancelled watchdog
+                // The tests already finished and stopped the watchdog.
             }
         }, "TestWatchdog");
         watchdog.setDaemon(true);

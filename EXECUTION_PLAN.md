@@ -124,12 +124,13 @@ undercooked/
   1. Implement `KitchenMap` (12×8 grid), `Station` with a `resourceId` and a `BakeryLock(6)` where applicable, `Player` (inventory + `resourceId`), `Item`, `Recipe` (4 recipes), and `Order`. Ingredient crates and the trash bin use the player's lock alone.
   2. Implement `OrderBoard` (Producer–Consumer `CountingSemaphore(5)` + atomic `BinarySemaphore` completion/expiry) and `PlatePool` (`CountingSemaphore` clean/dirty plate lifecycle).
   3. Implement the 4 explicit room worker threads: `GameTickThread` (20 Hz movement, collision, stove cook/burn timers, order expiry, snapshot enqueue), `OrderGeneratorThread`, `DishwasherThread`, and `RoomBroadcasterThread`.
-  4. Implement `INTERACT` (grab/drop/plate/serve using `ResourceLocker.withOrderedLocks`) and `CHOP` mechanics.
+  4. Implement `INTERACT` (grab/drop/plate/serve with ordered resource locks) and `CHOP` (one owner per board, with progress retained on handoff).
   5. Implement `DuplicateOrderRaceTest` and `StationContentionTest` and run full `ConcurrencyTestSuite`.
 - **Exit Criteria**:
   - Full game shift playable end-to-end via CLI/raw TCP clients.
   - `DuplicateOrderRaceTest` proves 0 duplicate completions across 1,000 simultaneous delivery races.
   - `StationContentionTest` proves 0 item duplications, invariant `totalPlates == 4`, and 0 deadlocks.
+  - `ConcurrencyGuaranteesTest` checks one advance per chopping board per tick and takeover while the waiting chef keeps holding `CHOP`.
   - Update `CONCURRENCY.md` with final class/method references.
 
 ### Phase 4 — Bare React Native 2D Mobile Client (Android APK & iOS Native Builds)
@@ -140,7 +141,7 @@ undercooked/
   3. Build `ConnectScreen.tsx` (Server IP/Port + Nickname) and `LobbyScreen.tsx` (Create Room, Open Rooms list, Room Code join, Ready toggle, Duration selector, Start button).
   4. Build landscape `GameScreen.tsx`:
      - `KitchenCanvas.tsx` (Skia): floor checkerboard, color-coded stations & crates, chefs with colored hats + direction eyes + held item stack, glowing target tile outline, radial chop/cook gauges, smoke animation when burning.
-     - `OrderBar.tsx`: live order cards with ingredient badges, countdown progress bars, team score, combo badge, clean plate counter, shift timer.
+     - `OrderBar.tsx`: live order cards with ingredient badges, countdown progress bars, team score, clean plate counter, shift timer.
      - `Joystick.tsx` + `ActionButtons.tsx`: left thumbstick (20 Hz throttled `MOVE`), right `GRAB/DROP` and hold-to-`CHOP` buttons.
      - `soundManager.ts`: lightweight WAV SFX (`react-native-sound`) for chop, sizzle, ding, buzz, burn warning.
   5. Build `ResultsScreen.tsx` (team score, 1–3 stars, per-chef stats, Play Again / Back to Lobby).

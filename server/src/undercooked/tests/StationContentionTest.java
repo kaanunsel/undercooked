@@ -8,12 +8,7 @@ import undercooked.game.Player;
 import undercooked.game.Room;
 import undercooked.game.Station;
 
-/**
- * Stress tests for:
- * - Scenario C2: 4 chefs concurrently grabbing 1 cooked patty from the same Stove (BakeryLock)
- * - Scenario C5: PlatePool conservation invariant under concurrent pickup + DishwasherThread recycling
- * - Scenario C6: Multi-resource Player + Station ordered locking (zero deadlock, zero duplication)
- */
+/** These tests race chefs for one patty and check that the dishwasher returns all four plates. */
 public final class StationContentionTest {
 
     public static void runAll() throws Exception {
@@ -89,7 +84,7 @@ public final class StationContentionTest {
         PlatePool pool = new PlatePool();
         boolean[] running = {true};
 
-        // Fast dishwasher thread (2ms wash)
+        // Use a two-millisecond wash to make each trial finish quickly.
         Thread dishwasher = new Thread(() -> {
             while (running[0]) {
                 try {
@@ -110,7 +105,7 @@ public final class StationContentionTest {
                     while (!pool.tryTakeCleanPlate()) {
                         Thread.yield();
                     }
-                    // Simulate carrying & serving dish
+                    // Simulate taking a plate to the serving window.
                     Thread.yield();
                     pool.submitDirtyPlate();
                     totalServed[idx]++;
@@ -122,7 +117,7 @@ public final class StationContentionTest {
         for (Thread t : chefs) {
             t.join();
         }
-        // Wait for all washing plates to return
+        // Wait until every plate has returned to the dispenser.
         long deadline = System.currentTimeMillis() + 3000;
         while ((pool.getCleanPlates() < PlatePool.TOTAL_PLATES || pool.getWashingPlates() > 0)
                 && System.currentTimeMillis() < deadline) {

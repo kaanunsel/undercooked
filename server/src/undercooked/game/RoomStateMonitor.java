@@ -1,11 +1,8 @@
 package undercooked.game;
 
 /**
- * Java-style Mesa Monitor controlling room lifecycle transitions
- * (CMPE 436 Scenario C9; lecture3-semaphore-monitor.pdf p.38-58, 71).
- *
- * Uses strict {@code while} loops around {@code wait()} and wakes all room workers
- * via {@code notifyAll()}.
+ * This monitor tracks the room state. Workers wait in a loop and check the state again after
+ * each wake-up.
  */
 public class RoomStateMonitor {
 
@@ -23,8 +20,8 @@ public class RoomStateMonitor {
     }
 
     /**
-     * Blocks room worker threads until state transitions to PLAYING (or CLOSED).
-     * Returns true if PLAYING, false if room was closed.
+     * A worker waits here until the shift starts or the room closes. The method returns true
+     * when the shift starts.
      */
     public synchronized boolean waitUntilPlaying() throws InterruptedException {
         while (state == State.WAITING || state == State.FINISHED) {

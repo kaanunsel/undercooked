@@ -40,7 +40,7 @@ Landscape-optimized 2D grid (`x: 0..11`, `y: 0..7`). Outer border tiles hold sta
 | `[L]` | Lettuce Crate | 1 | Infinite `RAW_LETTUCE` |
 | `[T]` | Tomato Crate | 1 | Infinite `RAW_TOMATO` |
 | `[H]` | Cheese Crate | 1 | Infinite `RAW_CHEESE` |
-| `[CB0..1]` | Chopping Board | 2 | Contested (`BakeryLock`). Hold `CHOP` for `2.0s` to chop veggies/cheese |
+| `[CB0..1]` | Chopping Board | 2 | One chef per board. Hold `CHOP` for `2.0s` total to chop vegetables or cheese |
 | `[S0..1]` | Stove | 2 | Contested (`BakeryLock`). Auto-cooks `RAW_PATTY` (`4.0s` cooked, `9.0s` burnt) |
 | `[P]` | Plate Dispenser | 1 | `CountingSemaphore` pool (starts with `4` clean plates; replenished by `DishwasherThread`) |
 | `[SV]` | Serving Window | 2 tiles (1 logical station) | Atomic order delivery (`OrderBoard` transaction) + sends dirty plate to `DishwasherThread` |
@@ -73,11 +73,10 @@ All recipes require a `PLATE`:
 | `CHEESEBURGER` | Cheeseburger | `BUN` + `COOKED_PATTY` + `SLICED_CHEESE` | `80` | `65s` |
 | `DELUXE_BURGER` | Deluxe Burger | `BUN` + `COOKED_PATTY` + `CHOPPED_LETTUCE` + `CHOPPED_TOMATO` | `110` | `75s` |
 
-- **Speed Bonus**: `+20` pts if delivered with `>60%` time left; `+10` pts if `>30%` time left.
-- **Combo Streak**: Consecutive on-time deliveries add `+10 × min(combo, 3)` bonus points.
+- An on-time delivery awards the recipe’s fixed points.
 - **Penalties**:
-  - Order expires (`timer == 0`): `-20` pts, combo resets to `0`.
-  - Wrong/unmatched dish served: `-10` pts, combo resets to `0` (plate still goes to dishwasher).
+  - Order expires (`timer == 0`): `-20` points.
+  - Wrong/unmatched dish served: `-10` points. The plate goes to the dishwasher.
 - **Star Rating (for 180s shift)**: ⭐ `150+` | ⭐⭐ `320+` | ⭐⭐⭐ `500+` (scaled by `0.5×` for 90s demo shift).
 
 ### 2.5 Mobile Controls (Landscape Layout)
@@ -86,7 +85,7 @@ All recipes require a `PLATE`:
 - **Bottom-Left**: Virtual Joystick (`react-native-gesture-handler`) outputting normalized `(dx, dy)` movement vector.
 - **Bottom-Right**: Two large thumb buttons:
   - **`GRAB / DROP`** (Primary): Pick up, drop, plate, or serve on the highlighted facing tile.
-  - **`CHOP`** (Secondary, hold): Chop item on a facing Chopping Board.
+  - **`CHOP`** (Secondary, hold): Face a board with a raw ingredient and hold to chop it. Only the current chef advances that board. If they release, move out of reach, turn away, or disconnect, another chef who is facing the board and still holding `CHOP` continues from the saved progress. Picking up the ingredient resets its progress.
 
 ---
 
@@ -152,7 +151,7 @@ Every message is a compact single-line UTF-8 JSON object terminated by `\n` over
 | `START_GAME` | *(none)* | Host starts the shift (wakes `RoomStateMonitor`) |
 | `MOVE` | `dx`, `dy` (`-1.0..1.0`), `facing` (`N`/`S`/`E`/`W`) | Continuous movement input (~20 Hz while moving) |
 | `INTERACT` | *(none)* | Primary `GRAB / DROP / PLATE / SERVE` action on facing tile |
-| `CHOP` | `active` (`true`/`false`) | Start/stop chopping on facing Chopping Board |
+| `CHOP` | `active` (`true`/`false`) | Set held input. The server assigns one eligible chef per board and handles takeover |
 | `LEAVE_ROOM` | *(none)* | Leave room cleanly |
 
 ### Server → Client
@@ -162,7 +161,7 @@ Every message is a compact single-line UTF-8 JSON object terminated by `\n` over
 | `ROOM_LIST` | `rooms: [{code, players, maxPlayers, state}]` | Open rooms snapshot |
 | `LOBBY_STATE` | `roomCode`, `hostId`, `state`, `durationSec`, `players: [{id, slot, name, ready}]` | Lobby updates |
 | `GAME_START` | `roomCode`, `gridW`, `gridH`, `stations: [...]`, `durationSec` | Static kitchen map + shift start |
-| `STATE_SNAPSHOT` | `seq` (room broadcast sequence, assigned at dequeue), `timeLeftMs`, `score`, `combo`, `cleanPlates`, `washingPlates`, `players: [...]`, `stationItems: [...]`, `orders: [...]` | Authoritative 20 Hz world snapshot |
+| `STATE_SNAPSHOT` | `seq` (room broadcast sequence, assigned at dequeue), `timeLeftMs`, `score`, `cleanPlates`, `washingPlates`, `players: [...]`, `stationItems: [...]`, `orders: [...]` | Authoritative 20 Hz world snapshot |
 | `GAME_EVENT` | `seq`, `event` (`ORDER_COMPLETE`, `ORDER_EXPIRED`, `WRONG_DISH`, `CHOP_DONE`, `PATTY_COOKED`, `PATTY_BURNT`, `PLATE_RETURNED`, `TOAST`), `actorId`, `detail`, `pointsDelta` | Sound/visual feedback triggers |
 | `GAME_OVER` | `score`, `stars`, `ordersCompleted`, `ordersExpired`, `playerStats: [...]` | End-of-shift summary |
 | `ERROR` | `code`, `message` | Validation or room error |

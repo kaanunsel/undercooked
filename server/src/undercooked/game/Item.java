@@ -5,9 +5,7 @@ import java.util.Collections;
 import java.util.List;
 import undercooked.net.MiniJson;
 
-/**
- * Represents a kitchen item: raw/prepared ingredient or a Plate holding prepared ingredients.
- */
+/** A kitchen item is an ingredient or a plate that can hold prepared ingredients. */
 public class Item {
 
     public enum Type {

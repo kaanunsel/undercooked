@@ -4,9 +4,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
-/**
- * The 4 cooperative kitchen recipes from GAME_DESIGN.md.
- */
+/** Each recipe defines the ingredients, points, and time limit for a dish. */
 public enum Recipe {
     SALAD(
             "Garden Salad",

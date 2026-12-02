@@ -43,7 +43,6 @@ export const GameScreen: React.FC = () => {
     players,
     orders,
     score,
-    combo,
     timeLeftMs,
     cleanPlates,
     washingPlates,
@@ -80,7 +79,6 @@ export const GameScreen: React.FC = () => {
       <OrderBar
         orders={orders}
         score={score}
-        combo={combo}
         timeLeftMs={timeLeftMs}
         cleanPlates={cleanPlates}
         washingPlates={washingPlates}
@@ -99,7 +97,6 @@ export const GameScreen: React.FC = () => {
           cleanPlates={cleanPlates}
         />
 
-        {/* Floating Event Toast */}
         {toast && (
           <View
             pointerEvents="none"
@@ -116,7 +113,6 @@ export const GameScreen: React.FC = () => {
           </View>
         )}
 
-        {/* Top-Left Utility Buttons: Leave + Audio Mute */}
         <View style={[styles.topLeftBtns, { left: leftPad }]}>
           <Pressable style={styles.utilBtn} onPress={leaveRoom}>
             <Text style={styles.utilText}>✕</Text>
@@ -129,7 +125,6 @@ export const GameScreen: React.FC = () => {
           </Pressable>
         </View>
 
-        {/* Bottom-Center Held Item Status Pill */}
         {heldSummary && (
           <View
             pointerEvents="none"
@@ -141,12 +136,10 @@ export const GameScreen: React.FC = () => {
           </View>
         )}
 
-        {/* Left Virtual Joystick */}
         <View style={[styles.joystickWrap, { left: leftPad + 4 }]}>
           <Joystick onMove={sendMove} />
         </View>
 
-        {/* Right Action Buttons */}
         <View style={[styles.actionsWrap, { right: rightPad + 4 }]}>
           <ActionButtons onInteract={sendInteract} onChopChange={sendChop} />
         </View>

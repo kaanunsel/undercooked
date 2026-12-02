@@ -10,6 +10,7 @@ import {
   View,
 } from 'react-native';
 import { useGameStore } from '../store/useGameStore';
+import { DEFAULT_SERVER_HOST } from '../net/tcpClient';
 
 export const ConnectScreen: React.FC = () => {
   const {
@@ -49,7 +50,7 @@ export const ConnectScreen: React.FC = () => {
           <Text style={styles.hintTitle}>Quick Host Hints</Text>
           <Text style={styles.hintText}>• Android Emulator → 10.0.2.2</Text>
           <Text style={styles.hintText}>• iOS Simulator → 127.0.0.1</Text>
-          <Text style={styles.hintText}>• Classroom Demo → undercooked.socialeventmapper.com (:6789)</Text>
+          <Text style={styles.hintText}>• Classroom Demo → {DEFAULT_SERVER_HOST}:6789</Text>
         </View>
       </View>
 
@@ -73,7 +74,7 @@ export const ConnectScreen: React.FC = () => {
               style={styles.input}
               value={host}
               onChangeText={setHost}
-              placeholder="undercooked.socialeventmapper.com"
+              placeholder={DEFAULT_SERVER_HOST}
               placeholderTextColor="#78909C"
               autoCapitalize="none"
               autoCorrect={false}

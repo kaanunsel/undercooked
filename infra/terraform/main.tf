@@ -15,13 +15,12 @@ provider "google" {
   zone    = var.zone
 }
 
-# Static external IP so classmates' APK / iOS builds keep the same server IP across VM restarts
-resource "google_compute_address" "undercooked_ip" {
+# The deployment script reserves this address separately from the VM.
+data "google_compute_address" "undercooked_ip" {
   name   = "undercooked-static-ip"
   region = var.region
 }
 
-# Allow raw TCP traffic on port 6789 to our Java ServerSocket
 resource "google_compute_firewall" "allow_game_tcp" {
   name    = "undercooked-allow-tcp-${var.server_port}"
   network = "default"
@@ -35,7 +34,6 @@ resource "google_compute_firewall" "allow_game_tcp" {
   target_tags   = ["undercooked-server"]
 }
 
-# Single Compute Engine VM running Ubuntu 24.04 + OpenJDK 21 + systemd service (no auto-scaling)
 resource "google_compute_instance" "undercooked_vm" {
   name         = "undercooked-server"
   machine_type = var.machine_type
@@ -53,7 +51,7 @@ resource "google_compute_instance" "undercooked_vm" {
   network_interface {
     network = "default"
     access_config {
-      nat_ip = google_compute_address.undercooked_ip.address
+      nat_ip = data.google_compute_address.undercooked_ip.address
     }
   }
 
@@ -64,16 +62,19 @@ resource "google_compute_instance" "undercooked_vm" {
     apt-get update -y
     apt-get install -y openjdk-21-jre-headless
 
-    mkdir -p /opt/undercooked
-    chmod 777 /opt/undercooked
+    install -d -o root -g root -m 0755 /opt/undercooked
+    if ! id undercooked >/dev/null 2>&1; then
+      useradd --system --user-group --no-create-home --shell /usr/sbin/nologin undercooked
+    fi
 
     cat << 'SERVICE' > /etc/systemd/system/undercooked.service
     [Unit]
-    Description=Undercooked CMPE 436 Plain Java TCP Game Server
+    Description=Undercooked TCP Game Server
     After=network.target
 
     [Service]
     Type=simple
+    User=undercooked
     WorkingDirectory=/opt/undercooked
     ExecStart=/usr/bin/java -Xms128m -Xmx512m -jar /opt/undercooked/undercooked-server.jar ${var.server_port} --log-concurrency
     Restart=on-failure

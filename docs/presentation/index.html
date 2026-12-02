@@ -3,811 +3,109 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Undercooked — CMPE 436 Concurrent & Distributed Programming</title>
+<title>Undercooked — Concurrent and Distributed Programming</title>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
 <style>
+
   :root {
-    --paper: #F7F5F0;
-    --surface: #FFFFFF;
-    --surface-alt: #EFECE4;
-    --ink: #14161A;
-    --ink-soft: #4A4F5A;
-    --ink-muted: #767B86;
-    --line: #DDD7CB;
-    --line-strong: #C5BEB0;
+    --paper: #f7f5f0; --ink: #14161a; --muted: #4b505c; --line: #d9d3c7;
+    --terracotta: #b74333; --teal: #206963; --ochre: #865b11;
+    --font-display: "Space Grotesk", system-ui, sans-serif;
+    --font-body: "Inter", system-ui, sans-serif;
+    --font-mono: "JetBrains Mono", monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { width:100%; height:100%; margin:0; overflow:hidden; background:#101216; }
+  body { font-family:var(--font-body); color:var(--ink); }
+  #stage { position:fixed; inset:0; display:grid; place-items:center; overflow:hidden; }
+  #deck { position:relative; width:1280px; height:720px; transform-origin:center; }
+  .slide { position:absolute; inset:0; display:none; flex-direction:column; gap:26px;
+    width:1280px; height:720px; padding:44px 58px 53px; overflow:hidden; background:var(--paper); }
+  .slide.active { display:flex; }
+  .slide.dark { background:#14161a; color:#f7f5f0; }
+  h1, h2, h3, p, figure, pre, ol { margin:0; }
+  h1, h2, h3 { font-family:var(--font-display); }
+  h1 { font-size:102px; line-height:1; letter-spacing:-.055em; }
+  h2 { font-size:55px; line-height:1.04; letter-spacing:-.045em; }
+  h3 { font-size:29px; line-height:1.12; letter-spacing:-.025em; }
+  p, li { font-size:23px; line-height:1.38; color:var(--muted); }
+  .dark p, .dark li { color:#d1d5db; }
+  a { color:inherit; text-decoration-color:var(--teal); text-underline-offset:3px; }
+  code { font-family:var(--font-mono); font-size:.84em; }
+  footer { position:absolute; left:0; right:0; bottom:21px; text-align:center;
+    font:500 15px var(--font-mono); color:#555a65; }
+  .dark footer { color:#a4aab4; }
+  .lead { font-size:30px; line-height:1.32; max-width:1000px; }
+  .under { font-size:19px; line-height:1.38; }
+  .grow { flex:1; min-height:0; }
+  .title-layout { flex:1; display:grid; grid-template-columns: 1.4fr .9fr; align-items:center; gap:56px; }
+  .title-layout .lead { margin-top:23px; }
+  .course { margin-top:35px; font-size:18px; }
+  .title-rule { border-left:4px solid #ed7868; padding:10px 0 12px 28px; }
+  .title-rule strong { font:700 48px/1.06 var(--font-display); color:#f4b3a9; }
+  .title-rule p { margin-top:17px; }
+  .two { display:grid; grid-template-columns:minmax(325px,.82fr) minmax(0,1.18fr); gap:40px; }
+  .three { display:grid; grid-template-columns:repeat(3,1fr); gap:32px; align-items:center; }
+  .three article { min-height:180px; border-top:4px solid var(--terracotta); padding-top:20px; }
+  .three article:nth-child(2) { border-color:var(--teal); }
+  .three article:nth-child(3) { border-color:var(--ochre); }
+  .three h3, .feature-list h3 { margin-bottom:9px; }
+  .feature-list { display:grid; align-content:center; gap:25px; }
+  .feature-list > div { padding:0 0 18px; border-bottom:1px solid var(--line); }
+  .feature-list > div:last-child { padding-bottom:0; border:0; }
+  .dark .feature-list > div { border-color:#444a55; }
+  .game-layout { display:grid; grid-template-columns:1.45fr 1fr; gap:24px; align-items:start; }
+  .game-preview img { display:block; width:100%; height:auto; border-radius:8px; }
+  .game-flow { display:flex; align-items:center; justify-content:space-between; gap:8px;
+    background:#e5efeb; margin-top:14px; padding:13px 16px; color:#174f4a; font-size:19px; }
+  .game-flow span { color:#4b706b; }
+  .recipe-summary { font-size:17px; }
+  .recipe-summary th, .recipe-summary td { padding:12px 11px; }
+  .recipe-summary span { display:block; margin-top:3px; color:var(--muted); font-size:15px; font-weight:400; }
+  .recipe-summary td { white-space:nowrap; }
+  .recipe-penalties { font-size:17px; margin-top:15px; }
+  table { width:100%; border-collapse:collapse; font-size:22px; text-align:left; }
+  th, td { padding:11px 15px; border-bottom:1px solid var(--line); text-align:left; vertical-align:middle; }
+  thead th { background:#e9e4da; color:#424751; font-size:16px; }
+  tbody th { font-weight:650; }
+  .map { font-size:18px; table-layout:fixed; }
+  .map th, .map td { padding:7px 12px; }
+  .map th:first-child { width:23%; }
+  .map th:nth-child(2) { width:34%; }
+  .workloads th:first-child, .results th:first-child { width:26%; }
+  .workloads th:nth-child(2) { width:35%; }
+  .architecture { flex:1; display:grid; grid-template-columns:1fr 140px 1fr 140px 1fr;
+    grid-template-rows:1fr 70px 1fr; align-items:stretch; }
+  .arch-box { display:grid; align-content:center; gap:12px; padding:18px;
+    background:#fffdfa; border:1px solid var(--line); border-left:4px solid var(--terracotta); }
+  .arch-box p { font-size:20px; }
+  .server-box { border-left-color:var(--teal); background:#e5efeb; }
+  .edge { display:grid; place-content:center; text-align:center; gap:0; color:var(--teal); }
+  .edge span { font-size:16px; font-weight:650; }
+  .edge b, .return-edge { font-size:47px; line-height:1; color:var(--teal); }
+  .return-edge { grid-row:2; grid-column:5; display:grid; place-content:center; }
+  .architecture > :nth-child(n+7) { grid-row:3; }
+  .code-stack, .aside-code { display:flex; flex-direction:column; justify-content:center; gap:14px; min-width:0; }
+  .step { display:flex; align-items:center; gap:13px; color:var(--ink); font-size:23px; }
+  .step b { display:grid; place-content:center; border-radius:50%; width:33px; height:33px;
+    flex:none; background:#e5efeb; color:#174f4a; font:700 18px var(--font-mono); }
+  .source, .terminal { background:#171b22; color:#f0f2f5; border-radius:8px; overflow:hidden; }
+  .source figcaption { display:grid; gap:6px; padding:12px 16px;
+    background:#232933; color:#e6e9ee; font:500 16px/1.3 var(--font-mono); }
+  .source figcaption a { font-size:14px; color:#aebbd0; overflow-wrap:anywhere; text-decoration-color:#79ad9d; }
+  pre { font:500 17px/1.4 var(--font-mono); tab-size:4; font-variant-ligatures:none; }
+  .source pre { padding:15px 17px; white-space:pre-wrap; overflow-wrap:normal; }
+  .terminal { padding:18px 19px; white-space:pre-wrap; overflow-wrap:anywhere; }
+  .key-line { background:#26413e; color:#dcf3ed; }
+  .aside-code p { font-size:20px; }
+  .steps { padding-left:30px; display:grid; gap:12px; }
+  .steps li { padding-left:7px; }
+  .recorded { display:grid; gap:9px; }
+  .recorded p { font-size:19px; }
+  .dark .terminal { background:#20252e; color:#c9eee4; font-size:19px; }
 
-    --dark-bg: #14161A;
-    --dark-surface: #1C1F26;
-    --dark-line: #2C313C;
-    --dark-ink: #F4F2EC;
-    --dark-muted: #9BA1AE;
-
-    --terracotta: #D94E3B;
-    --terracotta-soft: #FBECE9;
-    --teal: #237A74;
-    --teal-soft: #E6F3F2;
-    --ochre: #B57A00;
-    --ochre-soft: #FBF4DF;
-    --slate-accent: #2D4A6E;
-    --slate-soft: #EBF1F7;
-
-    --code-bg: #161920;
-    --code-line-hl: rgba(217, 78, 59, 0.14);
-    --code-line-hl-teal: rgba(45, 168, 159, 0.14);
-    --code-ink: #E6E9EF;
-    --code-kw: #F07B68;
-    --code-ty: #7DC4B8;
-    --code-fn: #F2C97D;
-    --code-str: #A5D6A7;
-    --code-num: #E2A673;
-    --code-cm: #7E8799;
-
-    --font-display: "Space Grotesk", -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
-    --font-body: "Inter", -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
-    --font-mono: "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
-  }
-
-  * {
-    box-sizing: border-box;
-    margin: 0;
-    padding: 0;
-  }
-
-  html, body {
-    width: 100%;
-    height: 100%;
-    background: #0D0F12;
-    color: var(--ink);
-    font-family: var(--font-body);
-    overflow: hidden;
-    -webkit-font-smoothing: antialiased;
-    -moz-osx-font-smoothing: grayscale;
-  }
-
-  /* Stage for browser viewing */
-  #stage {
-    position: fixed;
-    inset: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    overflow: hidden;
-  }
-
-  #deck {
-    position: relative;
-    width: 1280px;
-    height: 720px;
-    transform-origin: center center;
-  }
-
-  /* Individual Slide */
-  .slide {
-    position: absolute;
-    inset: 0;
-    width: 1280px;
-    height: 720px;
-    background: var(--paper);
-    color: var(--ink);
-    display: none;
-    flex-direction: column;
-    padding: 44px 56px 38px 56px;
-    overflow: hidden;
-  }
-
-  .slide.active {
-    display: flex;
-  }
-
-  .slide.dark {
-    background: var(--dark-bg);
-    color: var(--dark-ink);
-  }
-
-  /* Running Header & Footer */
-  .slide-top {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding-bottom: 14px;
-    border-bottom: 1px solid var(--line);
-    margin-bottom: 22px;
-    flex-shrink: 0;
-  }
-
-  .slide.dark .slide-top {
-    border-bottom-color: var(--dark-line);
-  }
-
-  .kicker {
-    font-family: var(--font-mono);
-    font-size: 12px;
-    font-weight: 600;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--terracotta);
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-  }
-
-  .kicker .dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--terracotta);
-    display: inline-block;
-  }
-
-  .kicker.teal { color: var(--teal); }
-  .kicker.teal .dot { background: var(--teal); }
-  .kicker.ochre { color: var(--ochre); }
-  .kicker.ochre .dot { background: var(--ochre); }
-
-  .slide-ref {
-    font-family: var(--font-mono);
-    font-size: 11.5px;
-    color: var(--ink-muted);
-    letter-spacing: 0.03em;
-  }
-
-  .slide.dark .slide-ref {
-    color: var(--dark-muted);
-  }
-
-  .slide-body {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-  }
-
-  .slide-foot {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding-top: 12px;
-    margin-top: 16px;
-    border-top: 1px solid var(--line);
-    font-family: var(--font-mono);
-    font-size: 11px;
-    color: var(--ink-muted);
-    letter-spacing: 0.04em;
-    flex-shrink: 0;
-  }
-
-  .slide.dark .slide-foot {
-    border-top-color: var(--dark-line);
-    color: var(--dark-muted);
-  }
-
-  /* Typography */
-  h1 {
-    font-family: var(--font-display);
-    font-size: 64px;
-    line-height: 1.04;
-    font-weight: 700;
-    letter-spacing: -0.03em;
-  }
-
-  h2 {
-    font-family: var(--font-display);
-    font-size: 32px;
-    line-height: 1.15;
-    font-weight: 700;
-    letter-spacing: -0.02em;
-    margin-bottom: 16px;
-    color: var(--ink);
-  }
-
-  .slide.dark h2 {
-    color: var(--dark-ink);
-  }
-
-  h3 {
-    font-family: var(--font-display);
-    font-size: 17px;
-    line-height: 1.25;
-    font-weight: 700;
-    letter-spacing: -0.01em;
-    margin-bottom: 8px;
-  }
-
-  p {
-    font-size: 15px;
-    line-height: 1.5;
-    color: var(--ink-soft);
-  }
-
-  .slide.dark p {
-    color: var(--dark-muted);
-  }
-
-  .lead {
-    font-size: 17px;
-    line-height: 1.48;
-    color: var(--ink-soft);
-  }
-
-  /* Grid Helpers */
-  .grid-2 {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 24px;
-    flex: 1;
-    min-height: 0;
-  }
-
-  .grid-60-40 {
-    display: grid;
-    grid-template-columns: 1.48fr 1fr;
-    gap: 26px;
-    flex: 1;
-    min-height: 0;
-  }
-
-  .grid-55-45 {
-    display: grid;
-    grid-template-columns: 1.25fr 1fr;
-    gap: 24px;
-    flex: 1;
-    min-height: 0;
-  }
-
-  .grid-45-55 {
-    display: grid;
-    grid-template-columns: 1fr 1.25fr;
-    gap: 24px;
-    flex: 1;
-    min-height: 0;
-  }
-
-  .grid-4 {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 14px;
-  }
-
-  .grid-3 {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 16px;
-  }
-
-  .col {
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-  }
-
-  /* Cards & Surfaces */
-  .card {
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    padding: 16px 18px;
-  }
-
-  .card-muted {
-    background: var(--surface-alt);
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    padding: 14px 16px;
-  }
-
-  .card-accent {
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-left: 3.5px solid var(--terracotta);
-    border-radius: 6px;
-    padding: 14px 16px;
-  }
-
-  .card-accent.teal { border-left-color: var(--teal); }
-  .card-accent.ochre { border-left-color: var(--ochre); }
-  .card-accent.slate { border-left-color: var(--slate-accent); }
-
-  /* Tags & Pills */
-  .tag {
-    display: inline-block;
-    font-family: var(--font-mono);
-    font-size: 11px;
-    font-weight: 600;
-    padding: 3px 8px;
-    border-radius: 4px;
-    letter-spacing: 0.02em;
-    border: 1px solid var(--line);
-    background: var(--surface);
-    color: var(--ink);
-  }
-
-  .tag.terracotta {
-    background: var(--terracotta-soft);
-    border-color: #ECC2B9;
-    color: #A83222;
-  }
-
-  .tag.teal {
-    background: var(--teal-soft);
-    border-color: #B6DCD9;
-    color: #195E59;
-  }
-
-  .tag.ochre {
-    background: var(--ochre-soft);
-    border-color: #E7D19A;
-    color: #825600;
-  }
-
-  .tag.slate {
-    background: var(--slate-soft);
-    border-color: #C3D4E7;
-    color: #213B5A;
-  }
-
-  .tag.dark {
-    background: var(--dark-surface);
-    border-color: var(--dark-line);
-    color: var(--dark-ink);
-  }
-
-  /* Inline code */
-  code {
-    font-family: var(--font-mono);
-    font-size: 0.88em;
-    background: var(--surface-alt);
-    border: 1px solid var(--line);
-    padding: 1px 5px;
-    border-radius: 3px;
-    color: var(--ink);
-  }
-
-  .slide.dark code {
-    background: var(--dark-surface);
-    border-color: var(--dark-line);
-    color: #F2C97D;
-  }
-
-  /* Code Blocks */
-  .code-panel {
-    background: var(--code-bg);
-    border-radius: 6px;
-    border: 1px solid #262B35;
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-    min-height: 0;
-  }
-
-  .code-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 8px 14px;
-    background: #1D212B;
-    border-bottom: 1px solid #2A303D;
-    font-family: var(--font-mono);
-    font-size: 11.5px;
-    color: #C6CCD8;
-    flex-shrink: 0;
-  }
-
-  .code-head .lang {
-    font-size: 10.5px;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: #8D96A8;
-  }
-
-  .code-head .lang.java { color: #F07B68; }
-  .code-head .lang.ts { color: #7DC4B8; }
-  .code-head .lang.json { color: #F2C97D; }
-
-  pre {
-    margin: 0;
-    padding: 12px 15px;
-    font-family: var(--font-mono);
-    font-size: 12px;
-    line-height: 1.46;
-    color: var(--code-ink);
-    overflow: hidden;
-    white-space: pre;
-    tab-size: 2;
-  }
-
-  pre.compact {
-    font-size: 11.1px;
-    line-height: 1.38;
-    padding: 10px 13px;
-  }
-
-  pre.tiny {
-    font-size: 10.6px;
-    line-height: 1.36;
-    padding: 9px 12px;
-  }
-
-  .kw { color: var(--code-kw); font-weight: 500; }
-  .ty { color: var(--code-ty); }
-  .fn { color: var(--code-fn); }
-  .str { color: var(--code-str); }
-  .num { color: var(--code-num); }
-  .cm { color: var(--code-cm); font-style: italic; }
-
-  .hl {
-    display: inline-block;
-    width: calc(100% + 30px);
-    margin: 0 -15px;
-    padding: 0 15px 0 12px;
-    background: var(--code-line-hl);
-    border-left: 3px solid var(--terracotta);
-    vertical-align: top;
-  }
-
-  .hl-teal {
-    display: inline-block;
-    width: calc(100% + 30px);
-    margin: 0 -15px;
-    padding: 0 15px 0 12px;
-    background: var(--code-line-hl-teal);
-    border-left: 3px solid #48B5AD;
-    vertical-align: top;
-  }
-
-  pre.compact .hl, pre.compact .hl-teal {
-    width: calc(100% + 26px);
-    margin: 0 -13px;
-    padding: 0 13px 0 10px;
-  }
-
-  pre.tiny .hl, pre.tiny .hl-teal {
-    width: calc(100% + 24px);
-    margin: 0 -12px;
-    padding: 0 12px 0 9px;
-  }
-
-  /* Clean Lists */
-  ul.clean {
-    list-style: none;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-  }
-
-  ul.clean li {
-    position: relative;
-    padding-left: 18px;
-    font-size: 14px;
-    line-height: 1.46;
-    color: var(--ink-soft);
-  }
-
-  ul.clean li::before {
-    content: "";
-    position: absolute;
-    left: 0;
-    top: 8px;
-    width: 6px;
-    height: 6px;
-    background: var(--terracotta);
-    border-radius: 1px;
-  }
-
-  ul.clean.teal li::before { background: var(--teal); }
-  ul.clean.ochre li::before { background: var(--ochre); }
-  ul.clean li strong { color: var(--ink); font-weight: 600; }
-
-  /* Tables */
-  table.clean-table {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: 12.6px;
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    overflow: hidden;
-  }
-
-  table.clean-table th {
-    text-align: left;
-    font-family: var(--font-mono);
-    font-size: 11px;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    color: var(--ink-muted);
-    background: var(--surface-alt);
-    padding: 9px 11px;
-    border-bottom: 1px solid var(--line);
-  }
-
-  table.clean-table td {
-    padding: 7.5px 11px;
-    border-bottom: 1px solid #ECE7DC;
-    vertical-align: middle;
-    color: var(--ink-soft);
-    line-height: 1.35;
-  }
-
-  table.clean-table tr:last-child td {
-    border-bottom: none;
-  }
-
-  table.clean-table td strong {
-    color: var(--ink);
-    font-weight: 600;
-  }
-
-  /* Screenshot Frame */
-  .device-frame {
-    background: #14171E;
-    border-radius: 12px;
-    padding: 10px;
-    border: 1.5px solid #2A2F3B;
-    position: relative;
-  }
-
-  .device-frame img {
-    display: block;
-    width: 100%;
-    height: auto;
-    border-radius: 6px;
-  }
-
-  .callout-pin {
-    position: absolute;
-    width: 24px;
-    height: 24px;
-    border-radius: 50%;
-    background: var(--terracotta);
-    color: #FFFFFF;
-    font-family: var(--font-mono);
-    font-size: 12px;
-    font-weight: 700;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    border: 2px solid #FFFFFF;
-  }
-
-  .callout-pin.teal { background: var(--teal); }
-  .callout-pin.ochre { background: var(--ochre); }
-  .callout-pin.slate { background: var(--slate-accent); }
-
-  /* Cover Slide Specifics */
-  .cover-grid {
-    display: grid;
-    grid-template-columns: 1.45fr 1fr;
-    gap: 36px;
-    flex: 1;
-    align-items: center;
-  }
-
-  .cover-eyebrow {
-    font-family: var(--font-mono);
-    font-size: 12.5px;
-    font-weight: 600;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-    color: var(--terracotta);
-    margin-bottom: 18px;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-  }
-
-  .cover-eyebrow::before {
-    content: "";
-    width: 24px;
-    height: 2px;
-    background: var(--terracotta);
-    display: inline-block;
-  }
-
-  .cover-sub {
-    font-size: 20px;
-    line-height: 1.45;
-    color: #B8BECB;
-    margin-top: 20px;
-    max-width: 620px;
-  }
-
-  .cover-badges {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
-    margin-top: 34px;
-  }
-
-  .cover-badge {
-    font-family: var(--font-mono);
-    font-size: 12px;
-    padding: 7px 12px;
-    border-radius: 4px;
-    border: 1px solid #2F3542;
-    background: #1B1F27;
-    color: #E5E8EF;
-  }
-
-  .cover-badge strong {
-    color: #F07B68;
-    font-weight: 600;
-  }
-
-  .cover-badge.teal strong { color: #67C5BD; }
-  .cover-badge.ochre strong { color: #F2C97D; }
-
-  .cover-card {
-    background: #1B1F27;
-    border: 1px solid #2C323F;
-    border-radius: 8px;
-    padding: 20px;
-  }
-
-  .cover-stat-row {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 12px;
-    margin-top: 14px;
-  }
-
-  .cover-stat {
-    background: #14171D;
-    border: 1px solid #272D39;
-    border-radius: 5px;
-    padding: 12px 14px;
-  }
-
-  .cover-stat .val {
-    font-family: var(--font-display);
-    font-size: 26px;
-    font-weight: 700;
-    color: var(--dark-ink);
-    line-height: 1.1;
-  }
-
-  .cover-stat .lbl {
-    font-family: var(--font-mono);
-    font-size: 10.5px;
-    color: var(--dark-muted);
-    margin-top: 4px;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-  }
-
-  /* Recipe Cards */
-  .recipe-card {
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-top: 3px solid var(--terracotta);
-    border-radius: 6px;
-    padding: 13px 14px;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .recipe-card.salad { border-top-color: var(--teal); }
-  .recipe-card.burger { border-top-color: var(--ochre); }
-  .recipe-card.cheese { border-top-color: var(--terracotta); }
-  .recipe-card.deluxe { border-top-color: var(--slate-accent); }
-
-  .recipe-head {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-  }
-
-  .recipe-pts {
-    font-family: var(--font-mono);
-    font-size: 13px;
-    font-weight: 700;
-    color: var(--terracotta);
-  }
-
-  .recipe-pills {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 5px;
-  }
-
-  .ing-pill {
-    font-family: var(--font-mono);
-    font-size: 10.5px;
-    font-weight: 600;
-    padding: 2px 6px;
-    border-radius: 3px;
-    background: var(--surface-alt);
-    border: 1px solid var(--line);
-    color: var(--ink);
-  }
-
-  .ing-pill.chop { background: var(--teal-soft); border-color: #B6DCD9; color: #195E59; }
-  .ing-pill.cook { background: var(--terracotta-soft); border-color: #ECC2B9; color: #A83222; }
-  .ing-pill.ready { background: var(--ochre-soft); border-color: #E7D19A; color: #825600; }
-
-  /* Thread slot pills */
-  .slot-row {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 8px 12px;
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: 5px;
-  }
-
-  .slot-num {
-    font-family: var(--font-mono);
-    font-size: 11px;
-    font-weight: 700;
-    padding: 3px 7px;
-    border-radius: 3px;
-    min-width: 56px;
-    text-align: center;
-    background: var(--ink);
-    color: #FFFFFF;
-  }
-
-  .slot-num.terracotta { background: var(--terracotta); }
-  .slot-num.teal { background: var(--teal); }
-  .slot-num.ochre { background: var(--ochre); }
-  .slot-num.slate { background: var(--slate-accent); }
-
-  /* Metric Box for Stress Tests */
-  .test-card {
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    padding: 14px 16px;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    gap: 8px;
-  }
-
-  .test-top {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-  }
-
-  .test-name {
-    font-family: var(--font-mono);
-    font-size: 12.5px;
-    font-weight: 700;
-    color: var(--ink);
-  }
-
-  .pass-badge {
-    font-family: var(--font-mono);
-    font-size: 10.5px;
-    font-weight: 700;
-    color: #166534;
-    background: #E6F6EC;
-    border: 1px solid #B7E4C7;
-    padding: 2px 7px;
-    border-radius: 3px;
-  }
-
-  .test-metric {
-    font-family: var(--font-display);
-    font-size: 22px;
-    font-weight: 700;
-    color: var(--ink);
-    line-height: 1.15;
-  }
-
-  .test-desc {
-    font-size: 12.2px;
-    line-height: 1.42;
-    color: var(--ink-soft);
-  }
-
-  /* Browser Navigation Controls */
   #hud-controls {
     position: fixed;
     bottom: 8px;
@@ -824,11 +122,11 @@
     color: #E2E6EE;
     font-family: var(--font-mono);
     font-size: 11.5px;
-    opacity: 0.45;
+    opacity: 0;
     transition: opacity 0.2s ease;
   }
 
-  #hud-controls:hover {
+  #hud-controls:hover, #hud-controls:focus-within {
     opacity: 1;
   }
 
@@ -846,22 +144,6 @@
   #hud-controls button:hover {
     background: #2B313E;
     color: #FFFFFF;
-  }
-
-  #hud-counter {
-    padding: 0 6px;
-    color: #9AA2B2;
-  }
-
-  /* Progress bar */
-  #progress {
-    position: fixed;
-    bottom: 0;
-    left: 0;
-    height: 3px;
-    background: var(--terracotta);
-    z-index: 101;
-    transition: width 0.2s ease;
   }
 
   /* Speaker notes drawer */
@@ -948,1484 +230,340 @@
     line-height: 1.3;
   }
 
-  /* Exact 16:9 Print-to-PDF Styles */
-  @page {
-    size: 1280px 720px;
-    margin: 0;
-  }
 
+  #hud-controls { left:auto; right:8px; transform:none; }
+
+  @page { size:1280px 720px; margin:0; }
   @media print {
-    html, body {
-      width: 1280px;
-      height: auto;
-      background: #FFFFFF;
-      overflow: visible;
-      -webkit-print-color-adjust: exact;
-      print-color-adjust: exact;
-    }
-
-    #stage {
-      position: static;
-      display: block;
-      overflow: visible;
-    }
-
-    #deck {
-      width: 1280px;
-      height: auto;
-      transform: none !important;
-    }
-
-    .slide {
-      position: relative !important;
-      display: flex !important;
-      width: 1280px !important;
-      height: 720px !important;
-      page-break-after: always;
-      break-after: page;
-      overflow: hidden !important;
-    }
-
-    .slide:last-child {
-      page-break-after: auto;
-      break-after: auto;
-    }
-
-    #hud-controls, #progress, #notes-drawer, #overview {
-      display: none !important;
-    }
+    html, body { width:1280px; height:auto; background:#fff; overflow:visible; print-color-adjust:exact; -webkit-print-color-adjust:exact; }
+    #stage, #deck { position:static; display:block; height:auto; overflow:visible; transform:none!important; }
+    .slide { position:relative; display:flex!important; break-after:page; }
+    .slide:last-child { break-after:auto; }
+    #hud-controls, #notes-drawer, #overview { display:none!important; }
   }
 </style>
 </head>
 <body>
-<div id="stage">
+<main id="stage">
   <div id="deck">
-
-    <!-- ==================== SLIDE 01: TITLE ==================== -->
-    <section class="slide dark active" data-title="Undercooked — Title" data-notes="Introduce the project: Undercooked is a 2D real-time multiplayer cooperative cooking game built for CMPE 436. The game uses hand-written concurrency primitives in plain Java 21 with zero Java frameworks and zero java.util.concurrent usage in project code.">
-      <div class="slide-top">
-        <span class="kicker"><span class="dot"></span>BOĞAZİÇİ UNIVERSITY · CMPE 436</span>
-        <span class="slide-ref">CONCURRENT &amp; DISTRIBUTED PROGRAMMING · FALL 2026–2027</span>
-      </div>
-      <div class="slide-body">
-        <div class="cover-grid">
-          <div>
-            <div class="cover-eyebrow">TERM PROJECT PRESENTATION</div>
-            <h1>Undercooked</h1>
-            <p class="cover-sub">
-              A 2D multiplayer cooperative cooking game where every shared kitchen bottleneck is solved with <strong style="color:#F4F2EC;">hand-rolled concurrency primitives</strong> and a <strong style="color:#F4F2EC;">raw TCP socket server</strong> in plain Java.
-            </p>
-            <div class="cover-badges">
-              <span class="cover-badge"><strong>Java 21</strong> · Zero Frameworks</span>
-              <span class="cover-badge"><strong>0</strong> java.util.concurrent.*</span>
-              <span class="cover-badge teal"><strong>Raw TCP :6789</strong> · JSON Lines</span>
-              <span class="cover-badge ochre"><strong>Bare React Native</strong> · Skia 2D</span>
-            </div>
-          </div>
-
-          <div class="cover-card">
-            <div style="font-family:var(--font-mono);font-size:11px;color:#9BA1AE;letter-spacing:0.06em;text-transform:uppercase;margin-bottom:10px;">Live Architecture Snapshot</div>
-            <div class="device-frame" style="padding:6px;border-color:#343B49;">
-              <img src="../images/gameplay.jpg" alt="Undercooked gameplay preview" />
-            </div>
-            <div class="cover-stat-row">
-              <div class="cover-stat">
-                <div class="val">10</div>
-                <div class="lbl">Concurrency Scenarios</div>
-              </div>
-              <div class="cover-stat">
-                <div class="val">6 / 6</div>
-                <div class="lbl">Stress Suites Passing</div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-      <div class="slide-foot">
-        <span>UNDERCOOKED · MULTITHREADED TCP + CUSTOM SYNCHRONIZATION</span>
-        <span>01 / 15</span>
-      </div>
-    </section>
-
-    <!-- ==================== SLIDE 02: GAME SHOWCASE ==================== -->
-    <section class="slide" data-title="What Is Undercooked?" data-notes="Walk classmates through the actual screenshot from our mobile build. Point out the 4 numbered regions: top-left timed orders, shared top/left stations, finite 4-plate dispenser on the right, and two-thumb landscape controls (joystick + CHOP + GRAB/DROP).">
-      <div class="slide-top">
-        <span class="kicker"><span class="dot"></span>01 / GAME OVERVIEW</span>
-        <span class="slide-ref">1–4 PLAYERS · LANDSCAPE 2D COOPERATIVE KITCHEN</span>
-      </div>
-      <div class="slide-body">
-        <h2>Real-Time Cooperative Kitchen — Built for Concurrency</h2>
-        <div class="grid-60-40" style="align-items:start;">
-          <div class="col" style="gap:12px;">
-            <div class="device-frame">
-              <img src="../images/gameplay.jpg" alt="Undercooked 2D kitchen gameplay" />
-              <div class="callout-pin" style="top:6px;left:226px;">1</div>
-              <div class="callout-pin teal" style="top:56px;left:330px;">2</div>
-              <div class="callout-pin ochre" style="top:6px;right:154px;">3</div>
-              <div class="callout-pin slate" style="bottom:68px;right:24px;">4</div>
-            </div>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
-              <div class="card-muted" style="padding:10px 12px;font-size:12.5px;">
-                <strong style="color:var(--terracotta);">1. Order Queue (Max 5)</strong> — Timed customer tickets produced continuously; expiring costs −20 pts.
-              </div>
-              <div class="card-muted" style="padding:10px 12px;font-size:12.5px;">
-                <strong style="color:var(--teal);">2. Contested Stations</strong> — Only 2 stoves &amp; 2 chopping boards shared across up to 4 chefs.
-              </div>
-              <div class="card-muted" style="padding:10px 12px;font-size:12.5px;">
-                <strong style="color:var(--ochre);">3. Finite Plate Pool (4/4)</strong> — Serving consumes a plate; Dishwasher returns it 4s later.
-              </div>
-              <div class="card-muted" style="padding:10px 12px;font-size:12.5px;">
-                <strong style="color:var(--slate-accent);">4. Two-Thumb Controls</strong> — Left joystick moves (20 Hz); right buttons <code>CHOP</code> &amp; <code>GRAB/DROP</code>.
-              </div>
-            </div>
-          </div>
-
-          <div class="col" style="gap:14px;">
-            <div class="card">
-              <h3>The Gameplay Loop</h3>
-              <p style="font-size:14px;">
-                1 to 4 players join a room with a 4-letter code (e.g. <code>K4M2</code>), choose a <strong>90s demo</strong> or <strong>180s shift</strong>, and coordinate on a compact <strong>12×8 top-down grid</strong> with a central prep island.
-              </p>
-            </div>
-            <div class="card-accent">
-              <h3>Why a Cooking Game for CMPE 436?</h3>
-              <ul class="clean" style="margin-top:6px;">
-                <li><strong>Shared scarce resources</strong> — chefs race for the same cooked patty on Stove #0.</li>
-                <li><strong>Bounded production</strong> — order board caps at 5 tickets; dishwasher recycles 4 plates.</li>
-                <li><strong>Atomic scoring</strong> — two chefs serving the last matching order must never double-score.</li>
-                <li><strong>Real-time network state</strong> — authoritative 20 Hz server ticks broadcast to mobile sockets.</li>
-              </ul>
-            </div>
-            <div class="card-muted" style="font-family:var(--font-mono);font-size:12px;color:var(--ink);">
-              Clients: Bare React Native (Android APK &amp; iOS) · Skia 2D Canvas · Reanimated · Zustand
-            </div>
-          </div>
-        </div>
-      </div>
-      <div class="slide-foot">
-        <span>CMPE 436 — UNDERCOOKED</span>
-        <span>02 / 15</span>
-      </div>
-    </section>
-
-    <!-- ==================== SLIDE 03: RULES & RECIPES ==================== -->
-    <section class="slide" data-title="How to Play: Rules, Recipes & Scoring" data-notes="Explain the exact game rules briefly so the audience understands every concurrency scenario later: ingredient prep times (2s chop, 4s cook, 9s burn), bidirectional plating, the 4 recipes, bonuses, and penalties.">
-      <div class="slide-top">
-        <span class="kicker teal"><span class="dot"></span>01 / GAMEPLAY &amp; RULES</span>
-        <span class="slide-ref">RECIPES · INGREDIENT PIPELINES · SCORING</span>
-      </div>
-      <div class="slide-body" style="gap:14px;">
-        <h2 style="margin-bottom:2px;">How to Play: Recipes, Stations &amp; Scoring Rules</h2>
-
-        <!-- 4 Recipe Cards -->
-        <div class="grid-4">
-          <div class="recipe-card salad">
-            <div class="recipe-head">
-              <strong style="font-family:var(--font-display);font-size:15px;">Garden Salad</strong>
-              <span class="recipe-pts">+40</span>
-            </div>
-            <div class="recipe-pills">
-              <span class="ing-pill chop">CHOPPED LET</span>
-              <span class="ing-pill chop">CHOPPED TOM</span>
-            </div>
-            <div style="font-family:var(--font-mono);font-size:11px;color:var(--ink-muted);">Timer: 45s · Requires Plate</div>
-          </div>
-
-          <div class="recipe-card burger">
-            <div class="recipe-head">
-              <strong style="font-family:var(--font-display);font-size:15px;">Plain Burger</strong>
-              <span class="recipe-pts">+60</span>
-            </div>
-            <div class="recipe-pills">
-              <span class="ing-pill ready">BUN</span>
-              <span class="ing-pill cook">COOKED PATTY</span>
-            </div>
-            <div style="font-family:var(--font-mono);font-size:11px;color:var(--ink-muted);">Timer: 55s · Requires Plate</div>
-          </div>
-
-          <div class="recipe-card cheese">
-            <div class="recipe-head">
-              <strong style="font-family:var(--font-display);font-size:15px;">Cheeseburger</strong>
-              <span class="recipe-pts">+80</span>
-            </div>
-            <div class="recipe-pills">
-              <span class="ing-pill ready">BUN</span>
-              <span class="ing-pill cook">COOKED PATTY</span>
-              <span class="ing-pill chop">SLICED CHS</span>
-            </div>
-            <div style="font-family:var(--font-mono);font-size:11px;color:var(--ink-muted);">Timer: 65s · Requires Plate</div>
-          </div>
-
-          <div class="recipe-card deluxe">
-            <div class="recipe-head">
-              <strong style="font-family:var(--font-display);font-size:15px;">Deluxe Burger</strong>
-              <span class="recipe-pts">+110</span>
-            </div>
-            <div class="recipe-pills">
-              <span class="ing-pill ready">BUN</span>
-              <span class="ing-pill cook">PATTY</span>
-              <span class="ing-pill chop">LET</span>
-              <span class="ing-pill chop">TOM</span>
-            </div>
-            <div style="font-family:var(--font-mono);font-size:11px;color:var(--ink-muted);">Timer: 75s · Requires Plate</div>
-          </div>
-        </div>
-
-        <!-- Middle & Bottom Split -->
-        <div class="grid-55-45">
-          <div class="card col" style="justify-content:space-between;">
-            <div>
-              <h3>Ingredient &amp; Station State Machine</h3>
-              <table class="clean-table" style="margin-top:8px;">
-                <thead>
-                  <tr>
-                    <th>Station</th>
-                    <th>Rule</th>
-                    <th>Output</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <td><strong>Ingredient Crates (5)</strong></td>
-                    <td>Infinite supply (<code>BUN</code>, <code>MEAT</code>, <code>LET</code>, <code>TOM</code>, <code>CHS</code>)</td>
-                    <td>Raw item (or ready <code>BUN</code>)</td>
-                  </tr>
-                  <tr>
-                    <td><strong>Chopping Board (×2)</strong></td>
-                    <td>Hold <code>CHOP</code> for <strong>2.0s</strong> total</td>
-                    <td><code>CHOPPED_*</code> / <code>SLICED_CHEESE</code></td>
-                  </tr>
-                  <tr>
-                    <td><strong>Stove (×2)</strong></td>
-                    <td>Auto-cooks via 20 Hz tick: <code>0–4s</code> raw, <code>4–9s</code> ready, <code>&gt;9s</code> burnt</td>
-                    <td><code>COOKED_PATTY</code> / <code>BURNT_PATTY</code></td>
-                  </tr>
-                  <tr>
-                    <td><strong>Counters &amp; Plating</strong></td>
-                    <td>Bidirectional combine: plate-on-item or item-on-plate</td>
-                    <td>Assembled plated dish</td>
-                  </tr>
-                  <tr>
-                    <td><strong>Serving Window / Trash</strong></td>
-                    <td>Serve matches oldest order; Trash empties plate safely</td>
-                    <td>Score + plate to Dishwasher</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          <div class="col" style="gap:10px;">
-            <div class="card-accent teal" style="padding:12px 14px;">
-              <h3 style="font-size:15.5px;margin-bottom:6px;">Speed Bonus &amp; Combo Streak</h3>
-              <ul class="clean teal" style="gap:6px;">
-                <li style="font-size:13px;"><strong>Fast Delivery:</strong> <code>+20 pts</code> with &gt;60% time left; <code>+10 pts</code> with &gt;30% left.</li>
-                <li style="font-size:13px;"><strong>Combo Multiplier:</strong> Consecutive on-time serves add <code>+10 × min(combo, 3)</code>.</li>
-                <li style="font-size:13px;"><strong>Star Rating (180s):</strong> ★ <code>150+</code> &nbsp;·&nbsp; ★★ <code>320+</code> &nbsp;·&nbsp; ★★★ <code>500+</code> (0.5× for 90s demo).</li>
-              </ul>
-            </div>
-
-            <div class="card-accent" style="padding:12px 14px;">
-              <h3 style="font-size:15.5px;margin-bottom:6px;">Penalties &amp; Constraints</h3>
-              <ul class="clean" style="gap:6px;">
-                <li style="font-size:13px;"><strong>Order Expired (0.0s):</strong> <code>−20 pts</code> and combo resets to <code>0</code>.</li>
-                <li style="font-size:13px;"><strong>Wrong / Unmatched Dish:</strong> <code>−10 pts</code>, combo resets, plate still goes to dishwasher.</li>
-                <li style="font-size:13px;"><strong>Raw / Burnt Protection:</strong> Cannot be placed on a plate; discard burnt patties in Trash.</li>
-              </ul>
-            </div>
-          </div>
-        </div>
-      </div>
-      <div class="slide-foot">
-        <span>CMPE 436 — UNDERCOOKED</span>
-        <span>03 / 15</span>
-      </div>
-    </section>
-
-    <!-- ==================== SLIDE 04: ARCHITECTURE & CONSTRAINTS ==================== -->
-    <section class="slide" data-title="Architecture & Course Constraints" data-notes="Emphasize our strict compliance with CMPE 436 constraints: plain Java 21, zero frameworks, zero java.util.concurrent, and explicit java.lang.Thread objects. Walk through the architecture diagram from mobile clients over GCP firewall TCP:6789 into ServerSocket and the per-room worker threads.">
-      <div class="slide-top">
-        <span class="kicker"><span class="dot"></span>02 / SYSTEM ARCHITECTURE</span>
-        <span class="slide-ref">PLAIN JAVA 21 · GCP VM (TERRAFORM) · BARE REACT NATIVE</span>
-      </div>
-      <div class="slide-body">
-        <h2>End-to-End Architecture &amp; Strict CMPE 436 Constraints</h2>
-        <div class="grid-60-40">
-          <!-- Custom Crisp SVG Architecture Diagram -->
-          <div class="card" style="padding:14px;display:flex;align-items:center;justify-content:center;">
-            <svg viewBox="0 0 680 480" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg" style="font-family:Inter, sans-serif;">
-              <!-- Clients Group -->
-              <rect x="10" y="12" width="660" height="86" rx="6" fill="#EFECE4" stroke="#C5BEB0" stroke-width="1.2"/>
-              <text x="24" y="31" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700" fill="#575B66">CLIENTS — RAW TCP STREAM (\n-DELIMITED JSON)</text>
-
-              <rect x="24" y="42" width="200" height="44" rx="4" fill="#FFFFFF" stroke="#237A74" stroke-width="1.5"/>
-              <text x="34" y="61" font-size="12" font-weight="700" fill="#14161A">Chef 1..4 (React Native)</text>
-              <text x="34" y="77" font-family="JetBrains Mono, monospace" font-size="10" fill="#237A74">react-native-tcp-socket + Skia</text>
-
-              <rect x="240" y="42" width="200" height="44" rx="4" fill="#FFFFFF" stroke="#B57A00" stroke-width="1.5"/>
-              <text x="250" y="61" font-size="12" font-weight="700" fill="#14161A">Android APK / iOS Build</text>
-              <text x="250" y="77" font-family="JetBrains Mono, monospace" font-size="10" fill="#B57A00">60fps Reanimated + Zustand</text>
-
-              <rect x="456" y="42" width="200" height="44" rx="4" fill="#FFFFFF" stroke="#2D4A6E" stroke-width="1.5"/>
-              <text x="466" y="61" font-size="12" font-weight="700" fill="#14161A">Java Stress / Load Tests</text>
-              <text x="466" y="77" font-family="JetBrains Mono, monospace" font-size="10" fill="#2D4A6E">java.net.Socket (TcpLoadTest)</text>
-
-              <!-- Arrows down -->
-              <line x1="340" y1="98" x2="340" y2="128" stroke="#D94E3B" stroke-width="2"/>
-              <polygon points="335,123 345,123 340,131" fill="#D94E3B"/>
-              <rect x="352" y="104" width="174" height="19" rx="3" fill="#FBECE9" stroke="#ECC2B9"/>
-              <text x="360" y="117" font-family="JetBrains Mono, monospace" font-size="10" font-weight="600" fill="#A83222">TCP :6789 (GCP Static IP)</text>
-
-              <!-- GCP VM Box -->
-              <rect x="10" y="132" width="660" height="336" rx="6" fill="#FFFFFF" stroke="#14161A" stroke-width="1.5"/>
-              <text x="24" y="152" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700" fill="#14161A">GCP COMPUTE ENGINE (e2-small, Ubuntu 24.04, JDK 21) — PLAIN JAVA SERVER</text>
-
-              <!-- ServerSocket & Handlers -->
-              <rect x="24" y="164" width="215" height="62" rx="5" fill="#161920"/>
-              <text x="36" y="185" font-family="JetBrains Mono, monospace" font-size="11.5" font-weight="700" fill="#F4F2EC">UndercookedServer</text>
-              <text x="36" y="201" font-family="JetBrains Mono, monospace" font-size="10" fill="#F07B68">new ServerSocket(6789)</text>
-              <text x="36" y="216" font-family="JetBrains Mono, monospace" font-size="10" fill="#9BA1AE">accept() → new Thread()</text>
-
-              <line x1="239" y1="195" x2="269" y2="195" stroke="#14161A" stroke-width="1.5"/>
-              <polygon points="265,191 265,199 272,195" fill="#14161A"/>
-
-              <rect x="273" y="164" width="192" height="62" rx="5" fill="#FBECE9" stroke="#D94E3B" stroke-width="1.3"/>
-              <text x="284" y="185" font-family="JetBrains Mono, monospace" font-size="11" font-weight="700" fill="#A83222">ClientHandlerThread ×N</text>
-              <text x="284" y="201" font-size="10.5" fill="#4A4F5A">BufferedReader.readLine()</text>
-              <text x="284" y="216" font-family="JetBrains Mono, monospace" font-size="9.5" fill="#767B86">BufferedWriter (JSON lines)</text>
-
-              <line x1="465" y1="195" x2="490" y2="195" stroke="#14161A" stroke-width="1.5"/>
-              <polygon points="486,191 486,199 493,195" fill="#14161A"/>
-
-              <rect x="494" y="164" width="162" height="62" rx="5" fill="#EFECE4" stroke="#B5AE9E" stroke-width="1.2"/>
-              <text x="505" y="185" font-family="JetBrains Mono, monospace" font-size="11" font-weight="700" fill="#14161A">RoomRegistry</text>
-              <text x="505" y="201" font-size="10.5" fill="#4A4F5A">HashMap&lt;Code, Room&gt;</text>
-              <text x="505" y="216" font-family="JetBrains Mono, monospace" font-size="9.5" fill="#237A74">registryMutex (BinSem)</text>
-
-              <!-- Arrow into Room -->
-              <line x1="369" y1="226" x2="369" y2="249" stroke="#14161A" stroke-width="1.5"/>
-              <polygon points="365,244 373,244 369,252" fill="#14161A"/>
-
-              <!-- Room Container -->
-              <rect x="24" y="253" width="632" height="202" rx="6" fill="#F7F5F0" stroke="#237A74" stroke-width="1.5"/>
-              <text x="36" y="272" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700" fill="#237A74">ROOM INSTANCE (1–4 PLAYERS · BOUNDED N=6 THREAD SLOTS)</text>
-
-              <!-- Shared State Row -->
-              <rect x="36" y="283" width="146" height="70" rx="4" fill="#FFFFFF" stroke="#DDD7CB"/>
-              <text x="44" y="301" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700" fill="#14161A">KitchenMap 12×8</text>
-              <text x="44" y="317" font-size="10" fill="#575B66">BakeryLock as needed</text>
-              <text x="44" y="331" font-size="10" fill="#575B66">Ordered resourceId</text>
-              <text x="44" y="345" font-family="JetBrains Mono, monospace" font-size="8.6" fill="#D94E3B">Player 0..3 &lt; Stn 10..49</text>
-
-              <rect x="191" y="283" width="146" height="70" rx="4" fill="#FFFFFF" stroke="#DDD7CB"/>
-              <text x="200" y="301" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700" fill="#14161A">OrderBoard (≤5)</text>
-              <text x="200" y="317" font-size="10" fill="#575B66">CountingSem emptySlots</text>
-              <text x="200" y="331" font-size="10" fill="#575B66">BinarySem orderMutex</text>
-              <text x="200" y="345" font-family="JetBrains Mono, monospace" font-size="9" fill="#237A74">Atomic Serve / Expire</text>
-
-              <rect x="346" y="283" width="146" height="70" rx="4" fill="#FFFFFF" stroke="#DDD7CB"/>
-              <text x="354" y="301" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700" fill="#14161A">PlatePool (4)</text>
-              <text x="354" y="317" font-size="10" fill="#575B66">CountingSem dirtyPlates</text>
-              <text x="354" y="331" font-size="10" fill="#575B66">BinarySem plateMutex</text>
-              <text x="354" y="345" font-family="JetBrains Mono, monospace" font-size="8.5" fill="#B57A00">Non-blocking player grab</text>
-
-              <rect x="501" y="283" width="143" height="70" rx="4" fill="#FFFFFF" stroke="#DDD7CB"/>
-              <text x="510" y="301" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700" fill="#14161A">Monitors &amp; Queue</text>
-              <text x="510" y="317" font-size="10" fill="#575B66">ReadersWritersLock</text>
-              <text x="510" y="331" font-size="10" fill="#575B66">RoomStateMonitor</text>
-              <text x="510" y="345" font-family="JetBrains Mono, monospace" font-size="9.5" fill="#2D4A6E">BoundedBuffer(64)</text>
-
-              <!-- 4 Explicit Worker Threads -->
-              <text x="36" y="376" font-family="JetBrains Mono, monospace" font-size="10" font-weight="700" fill="#575B66">4 EXPLICIT WORKER THREADS PER ROOM (extends java.lang.Thread)</text>
-
-              <rect x="36" y="385" width="146" height="56" rx="4" fill="#161920"/>
-              <text x="45" y="404" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700" fill="#F2C97D">GameTickThread</text>
-              <text x="45" y="419" font-size="10" fill="#C4CAD6">20 Hz cook/burn/expiry</text>
-              <text x="45" y="432" font-size="10" fill="#9BA1AE">+ Lamport snapshot</text>
-
-              <rect x="191" y="385" width="146" height="56" rx="4" fill="#161920"/>
-              <text x="200" y="404" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700" fill="#7DC4B8">OrderGenerator</text>
-              <text x="200" y="419" font-size="10" fill="#C4CAD6">Producer every 12–16s</text>
-              <text x="200" y="432" font-size="10" fill="#9BA1AE">Blocks at 5/5 orders</text>
-
-              <rect x="346" y="385" width="146" height="56" rx="4" fill="#161920"/>
-              <text x="355" y="404" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700" fill="#F07B68">DishwasherThread</text>
-              <text x="355" y="419" font-size="10" fill="#C4CAD6">Sleeps on dirtyPlates.P()</text>
-              <text x="355" y="432" font-size="10" fill="#9BA1AE">4s wash → clean plate</text>
-
-              <rect x="501" y="385" width="143" height="56" rx="4" fill="#161920"/>
-              <text x="510" y="404" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700" fill="#A5D6A7">BroadcasterThread</text>
-              <text x="510" y="419" font-size="10" fill="#C4CAD6">Drains BroadcastQueue</text>
-              <text x="510" y="432" font-size="10" fill="#9BA1AE">Writes to TCP sockets</text>
-            </svg>
-          </div>
-
-          <!-- Constraints Column -->
-          <div class="col" style="gap:9px;">
-            <div class="card-accent" style="padding:10px 14px;">
-              <h3 style="font-size:15px;margin-bottom:4px;">1. Zero Frameworks, Zero Dependencies</h3>
-              <p style="font-size:12.6px;line-height:1.42;">
-                JDK 21 stdlib only (<code>java.lang</code>, <code>java.io</code>, <code>java.net</code>, <code>java.util</code>) built with plain <code>javac</code>/<code>Makefile</code>. No Spring, Netty, WebSocket, or Gson — custom <code>MiniJson.java</code>.
-              </p>
-            </div>
-
-            <div class="card-accent teal" style="padding:10px 14px;">
-              <h3 style="font-size:15px;margin-bottom:4px;">2. Zero <code>java.util.concurrent.*</code></h3>
-              <p style="font-size:12.6px;line-height:1.42;">
-                No <code>ReentrantLock</code>, <code>Semaphore</code>, <code>BlockingQueue</code>, <code>ConcurrentHashMap</code>, <code>ExecutorService</code>, or <code>Atomic*</code>. Every primitive is built from scratch in <code>undercooked.concurrency</code>.
-              </p>
-            </div>
-
-            <div class="card-accent ochre" style="padding:10px 14px;">
-              <h3 style="font-size:15px;margin-bottom:4px;">3. Explicit Multithreaded TCP</h3>
-              <p style="font-size:12.6px;line-height:1.42;">
-                Mirrors <code>lecture4-2.pdf</code> slides 45–50: raw <code>ServerSocket(6789)</code> spawning explicit <code>ClientHandlerThread</code> per socket, plus 4 explicit room worker threads.
-              </p>
-            </div>
-
-            <div class="card-muted" style="padding:10px 14px;font-size:12.4px;line-height:1.4;">
-              <strong>GCP Cloud VM:</strong> Single Terraform-managed <code>e2-small</code> (Ubuntu 24.04, static IP, TCP <code>6789</code> firewall, <code>systemd</code>) — classmates join directly from phones.
-            </div>
-          </div>
-        </div>
-      </div>
-      <div class="slide-foot">
-        <span>CMPE 436 — UNDERCOOKED</span>
-        <span>04 / 15</span>
-      </div>
-    </section>
-
-    <!-- ==================== SLIDE 05: RAW TCP CONNECTION CODE ==================== -->
-    <section class="slide" data-title="Raw TCP: Server & Client Code" data-notes="Show the Java ServerSocket accept loop and the React Native TCP client. ClientConnection writes each JSON message and its newline in one BufferedWriter call. The writer's own lock preserves complete lines when the handler and broadcaster share it. A flush can drain multiple complete lines.">
-      <div class="slide-top">
-        <span class="kicker teal"><span class="dot"></span>03 / NETWORKING — RAW TCP</span>
-        <span class="slide-ref">CMPE 436 LECTURE 4-2 (SLIDES 45–50) · SERVER ↔ CLIENT</span>
-      </div>
-      <div class="slide-body" style="gap:14px;">
-        <h2>Mutual Raw TCP Connection: Plain Java ↔ React Native</h2>
-        <div class="grid-2" style="gap:18px;">
-          <!-- Java Server Side -->
-          <div class="col" style="gap:10px;">
-            <div class="code-panel" style="flex:1.15;">
-              <div class="code-head">
-                <span>server/.../net/UndercookedServer.java</span>
-                <span class="lang java">Java · ServerSocket</span>
-              </div>
-<pre class="tiny"><span class="kw">public void</span> <span class="fn">serveForever</span>() <span class="kw">throws</span> <span class="ty">IOException</span> {
-<span class="hl">  <span class="kw">this</span>.welcomeSocket = <span class="kw">new</span> <span class="ty">ServerSocket</span>(requestedPort); <span class="cm">// :6789</span></span>
-  <span class="kw">while</span> (running) {
-<span class="hl">    <span class="ty">Socket</span> sock = welcomeSocket.<span class="fn">accept</span>(); <span class="cm">// blocks until SYN</span></span>
-    <span class="ty">ClientConnection</span> conn = <span class="kw">new</span> <span class="ty">ClientConnection</span>(<span class="str">"p"</span> + nextClientId++, sock);
-    clientsMutex.<span class="fn">P</span>();
-    <span class="kw">try</span> { activeClients.<span class="fn">add</span>(conn); } <span class="kw">finally</span> { clientsMutex.<span class="fn">V</span>(); }
-    <span class="cm">// Explicit java.lang.Thread per client (no thread pool)</span>
-<span class="hl">    <span class="kw">new</span> <span class="ty">ClientHandlerThread</span>(conn, <span class="kw">this</span>).<span class="fn">start</span>();</span>
-  }
-}</pre>
-            </div>
-
-            <div class="code-panel">
-              <div class="code-head">
-                <span>server/.../net/ClientConnection.java</span>
-                <span class="lang java">Java · Safe Line I/O</span>
-              </div>
-<pre class="tiny">socket.<span class="fn">setTcpNoDelay</span>(<span class="kw">true</span>); <span class="cm">// Disable Nagle for low-latency moves</span>
-reader = <span class="kw">new</span> <span class="ty">BufferedReader</span>(<span class="kw">new</span> <span class="ty">InputStreamReader</span>(sock.<span class="fn">getInputStream</span>(), UTF_8));
-writer = <span class="kw">new</span> <span class="ty">BufferedWriter</span>(<span class="kw">new</span> <span class="ty">OutputStreamWriter</span>(sock.<span class="fn">getOutputStream</span>(), UTF_8));
-
-<span class="kw">public boolean</span> <span class="fn">sendLine</span>(<span class="ty">String</span> jsonLine) {
-  <span class="kw">if</span> (!open) <span class="kw">return false</span>;
-<span class="hl">  <span class="kw">try</span> { writer.<span class="fn">write</span>(jsonLine + <span class="str">"\n"</span>); writer.<span class="fn">flush</span>(); <span class="kw">return true</span>; }</span>
-  <span class="kw">catch</span> (<span class="ty">IOException</span> e) { <span class="fn">close</span>(); <span class="kw">return false</span>; }
-}</pre>
-            </div>
-          </div>
-
-          <!-- React Native Client Side -->
-          <div class="col" style="gap:10px;">
-            <div class="code-panel" style="flex:1;">
-              <div class="code-head">
-                <span>mobile/src/net/tcpClient.ts</span>
-                <span class="lang ts">TypeScript · Native TCP</span>
-              </div>
-<pre class="tiny"><span class="kw">import</span> <span class="ty">TcpSocket</span> <span class="kw">from</span> <span class="str">'react-native-tcp-socket'</span>;
-
-<span class="fn">connect</span>(host: <span class="ty">string</span>, port: <span class="ty">number</span>): <span class="ty">void</span> {
-<span class="hl-teal">  <span class="kw">const</span> sock = <span class="ty">TcpSocket</span>.<span class="fn">createConnection</span>({ host, port }, () =&gt; {</span>
-    <span class="kw">this</span>.isConnected = <span class="kw">true</span>;
-    <span class="kw">this</span>.<span class="fn">notifyStatus</span>(<span class="kw">true</span>);
-  });
-  sock.<span class="fn">on</span>(<span class="str">'data'</span>, (chunk) =&gt; {
-    <span class="kw">this</span>.rxBuffer += chunk.<span class="fn">toString</span>(<span class="str">'utf8'</span>);
-<span class="hl-teal">    <span class="kw">const</span> lines = <span class="kw">this</span>.rxBuffer.<span class="fn">split</span>(<span class="str">'\n'</span>);</span>
-    <span class="cm">// Preserve trailing incomplete TCP fragment for next packet</span>
-    <span class="kw">this</span>.rxBuffer = lines.<span class="fn">pop</span>() ?? <span class="str">''</span>;
-    <span class="kw">for</span> (<span class="kw">const</span> line <span class="kw">of</span> lines) {
-      <span class="kw">if</span> (!line.<span class="fn">trim</span>()) <span class="kw">continue</span>;
-      <span class="kw">const</span> msg = <span class="ty">JSON</span>.<span class="fn">parse</span>(line) <span class="kw">as</span> <span class="ty">ServerMessage</span>;
-      <span class="kw">this</span>.messageListeners.<span class="fn">forEach</span>(fn =&gt; <span class="fn">fn</span>(msg));
-    }
-  });
-}
-
-<span class="fn">send</span>(msg: <span class="ty">ClientMessage</span>): <span class="ty">boolean</span> {
-<span class="hl-teal">  <span class="kw">this</span>.socket.<span class="fn">write</span>(<span class="ty">JSON</span>.<span class="fn">stringify</span>(msg) + <span class="str">'\n'</span>, <span class="str">'utf8'</span>);</span>
-  <span class="kw">return true</span>;
-}</pre>
-            </div>
-          </div>
-        </div>
-
-        <div class="card-muted" style="padding:9px 14px;display:flex;align-items:center;justify-content:space-between;gap:16px;font-size:12.5px;">
-          <span><strong>Why <code>\n</code> Framing?</strong> Raw TCP is an unframed byte stream — one <code>data</code> event may carry half a JSON object or three snapshots coalesced together.</span>
-          <span class="tag terracotta" style="white-space:nowrap;flex-shrink:0;">Zero HTTP / Zero WebSocket Overhead</span>
-        </div>
-      </div>
-      <div class="slide-foot">
-        <span>CMPE 436 — UNDERCOOKED</span>
-        <span>05 / 15</span>
-      </div>
-    </section>
-
-    <!-- ==================== SLIDE 06: WIRE PROTOCOL & THREAD MODEL ==================== -->
-    <section class="slide" data-title="Wire Protocol & Thread Topology" data-notes="Show the actual JSON messages flowing across the TCP connection and explain our bounded thread slot architecture per room (N=6 slots for BakeryLock + dedicated OrderGenerator and Broadcaster threads).">
-      <div class="slide-top">
-        <span class="kicker teal"><span class="dot"></span>03 / PROTOCOL &amp; THREAD TOPOLOGY</span>
-        <span class="slide-ref">CLIENT ↔ SERVER MESSAGES · BOUNDED ROOM SLOTS</span>
-      </div>
-      <div class="slide-body">
-        <h2>Newline-Delimited JSON Protocol &amp; Per-Room Threads</h2>
-        <div class="grid-55-45">
-          <!-- Protocol Table + Real Wire Trace -->
-          <div class="col" style="gap:12px;">
-            <table class="clean-table">
-              <thead>
-                <tr>
-                  <th>Direction</th>
-                  <th>Message <code>type</code></th>
-                  <th>Purpose</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td><span class="tag teal">C → S</span></td>
-                  <td><code>HELLO</code>, <code>CREATE_ROOM</code>, <code>JOIN_ROOM</code></td>
-                  <td>Nickname &amp; room registry lookup</td>
-                </tr>
-                <tr>
-                  <td><span class="tag teal">C → S</span></td>
-                  <td><code>SET_READY</code>, <code>START_GAME</code></td>
-                  <td>Wakes workers via <code>RoomStateMonitor</code></td>
-                </tr>
-                <tr>
-                  <td><span class="tag teal">C → S</span></td>
-                  <td><code>MOVE</code>, <code>INTERACT</code>, <code>CHOP</code></td>
-                  <td>20 Hz input, grab/drop/plate/serve</td>
-                </tr>
-                <tr>
-                  <td><span class="tag terracotta">S → C</span></td>
-                  <td><code>WELCOME</code>, <code>LOBBY_STATE</code>, <code>GAME_START</code></td>
-                  <td>Seat assignment &amp; static 12×8 map</td>
-                </tr>
-                <tr>
-                  <td><span class="tag terracotta">S → C</span></td>
-                  <td><code>STATE_SNAPSHOT</code> (20 Hz)</td>
-                  <td>Lamport <code>seq</code>, chefs, stations, orders, plates</td>
-                </tr>
-                <tr>
-                  <td><span class="tag terracotta">S → C</span></td>
-                  <td><code>GAME_EVENT</code>, <code>GAME_OVER</code></td>
-                  <td>Audio cues, score popups, star rating</td>
-                </tr>
-              </tbody>
-            </table>
-
-            <div class="code-panel">
-              <div class="code-head">
-                <span>Actual Raw TCP Frames on Port 6789</span>
-                <span class="lang json">UTF-8 JSON Lines</span>
-              </div>
-<pre class="tiny"><span class="cm">// Client → Server (joystick + grab)</span>
-{<span class="str">"type"</span>:<span class="str">"MOVE"</span>,<span class="str">"dx"</span>:<span class="num">0.85</span>,<span class="str">"dy"</span>:<span class="num">0.0</span>,<span class="str">"facing"</span>:<span class="str">"E"</span>}\n
-{<span class="str">"type"</span>:<span class="str">"INTERACT"</span>}\n
-<span class="cm">// Server → Client (authoritative snapshot with Lamport clock seq)</span>
-{<span class="str">"type"</span>:<span class="str">"STATE_SNAPSHOT"</span>,<span class="str">"seq"</span>:<span class="num">412</span>,<span class="str">"score"</span>:<span class="num">180</span>,<span class="str">"cleanPlates"</span>:<span class="num">3</span>,<span class="str">"orders"</span>:[...]}\n</pre>
-            </div>
-          </div>
-
-          <!-- Thread Topology -->
-          <div class="col" style="gap:10px;">
-            <h3 style="margin-bottom:2px;">Explicit Thread Model Per Room</h3>
-            <p style="font-size:13.2px;margin-bottom:4px;">
-              Every thread interacting with stations gets a fixed integer <code>pid ∈ [0..5]</code>, enabling Lamport's Bakery without dynamic thread ID issues.
-            </p>
-
-            <div class="slot-row">
-              <span class="slot-num terracotta">PID 0..3</span>
-              <div style="font-size:13px;">
-                <strong>ClientHandlerThread (×1..4)</strong>
-                <div style="font-size:12px;color:var(--ink-muted);">Reads TCP commands, locks players and shared stations, serves orders</div>
-              </div>
-            </div>
-
-            <div class="slot-row">
-              <span class="slot-num teal">PID 4</span>
-              <div style="font-size:13px;">
-                <strong>GameTickThread (20 Hz)</strong>
-                <div style="font-size:12px;color:var(--ink-muted);">Updates stove cook/burn timers, expires orders, emits snapshots</div>
-              </div>
-            </div>
-
-            <div class="slot-row">
-              <span class="slot-num ochre">PID 5</span>
-              <div style="font-size:13px;">
-                <strong>DishwasherThread</strong>
-                <div style="font-size:12px;color:var(--ink-muted);">Sleeps on <code>dirtyPlates.P()</code>, washes 4s, returns clean plate</div>
-              </div>
-            </div>
-
-            <div class="slot-row">
-              <span class="slot-num slate">PROD</span>
-              <div style="font-size:13px;">
-                <strong>OrderGeneratorThread</strong>
-                <div style="font-size:12px;color:var(--ink-muted);">Generates timed orders; blocks on <code>emptySlots.P()</code> at 5/5</div>
-              </div>
-            </div>
-
-            <div class="slot-row">
-              <span class="slot-num">CONS</span>
-              <div style="font-size:13px;">
-                <strong>RoomBroadcasterThread</strong>
-                <div style="font-size:12px;color:var(--ink-muted);">Drains <code>BoundedBuffer(64)</code> so slow sockets never stall simulation</div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-      <div class="slide-foot">
-        <span>CMPE 436 — UNDERCOOKED</span>
-        <span>06 / 15</span>
-      </div>
-    </section>
-
-    <!-- ==================== SLIDE 07: CONCURRENCY MAP ==================== -->
-    <section class="slide" data-title="CMPE 436 Concurrency Map" data-notes="Give Prof. Alper Şen a complete map of all 10 real concurrency problems in Undercooked, the exact custom class we built to solve each one, and the exact lecture reference. Then we dive into the actual code for the most interesting ones.">
-      <div class="slide-top">
-        <span class="kicker"><span class="dot"></span>04 / CONCURRENCY DESIGN</span>
-        <span class="slide-ref">10 REAL SCENARIOS · 100% HAND-ROLLED PRIMITIVES</span>
-      </div>
-      <div class="slide-body">
-        <h2>Mapping Every Kitchen Race Condition to CMPE 436</h2>
-        <table class="clean-table" style="font-size:12px;">
-          <thead>
-            <tr>
-              <th style="width:52px;">ID</th>
-              <th style="width:210px;">Gameplay Scenario</th>
-              <th style="width:215px;">Concurrency Hazard</th>
-              <th style="width:270px;">Hand-Rolled Primitive</th>
-              <th>Lecture Ref</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td><strong>C1</strong></td>
-              <td>Concurrent Mobile Clients</td>
-              <td>Blocking single-thread <code>accept()</code></td>
-              <td><code>ServerSocket</code> + explicit <code>Thread</code>s</td>
-              <td><code>lecture4-2</code> p.45–50</td>
-            </tr>
-            <tr>
-              <td><strong>C2</strong></td>
-              <td>Contested Stove / Chop Board</td>
-              <td>Read-Modify-Write item duplication</td>
-              <td><code>BakeryLock(6)</code> + volatile wrappers</td>
-              <td><code>lecture2</code> p.31–33</td>
-            </tr>
-            <tr>
-              <td><strong>C3</strong></td>
-              <td>Order Board Capacity (Max 5)</td>
-              <td>Unbounded growth / busy waiting</td>
-              <td><code>CountingSemaphore(5)</code> + <code>BinarySemaphore</code></td>
-              <td><code>lecture3</code> p.14–20</td>
-            </tr>
-            <tr>
-              <td><strong>C4</strong></td>
-              <td>Simultaneous Serve / Expiry</td>
-              <td>Check-then-Act double scoring</td>
-              <td>Atomic transaction on <code>orderMutex</code></td>
-              <td><code>lecture3</code> p.62–67</td>
-            </tr>
-            <tr>
-              <td><strong>C5</strong></td>
-              <td>Shared 4 Plates &amp; Dishwasher</td>
-              <td>Plate leaks / polling CPU burn</td>
-              <td><code>CountingSemaphore(0)</code> event ordering</td>
-              <td><code>lecture3</code> p.8–12</td>
-            </tr>
-            <tr>
-              <td><strong>C6</strong></td>
-              <td>Player ↔ Station Plating/Swap</td>
-              <td>Circular Wait Deadlock</td>
-              <td><code>ResourceLocker</code> ascending <code>resourceId</code></td>
-              <td><code>lecture4-1</code> p.9, 15</td>
-            </tr>
-            <tr>
-              <td><strong>C7</strong></td>
-              <td>20 Hz Broadcast Fan-Out</td>
-              <td>Slow socket stalls sim / torn JSON</td>
-              <td><code>BoundedBuffer(64)</code> + one write per JSON line</td>
-              <td><code>lecture3</code> p.15–20</td>
-            </tr>
-            <tr>
-              <td><strong>C8</strong></td>
-              <td>World Snapshot vs. Mutations</td>
-              <td>Torn reads / starvation</td>
-              <td>FIFO <code>ReadersWritersLock</code></td>
-              <td><code>lecture3</code> p.21–24</td>
-            </tr>
-            <tr>
-              <td><strong>C9</strong></td>
-              <td>Lobby Ready / Shift Lifecycle</td>
-              <td>Spin-waiting &amp; spurious wakeups</td>
-              <td><code>RoomStateMonitor</code> (<code>while</code>+<code>notifyAll</code>)</td>
-              <td><code>lecture3</code> p.38–58</td>
-            </tr>
-            <tr>
-              <td><strong>C10</strong></td>
-              <td>Global Room Create / Join</td>
-              <td>Seat overflow / duplicate room code</td>
-              <td><code>RoomRegistry</code> + <code>BinarySemaphore</code></td>
-              <td><code>lecture3</code> p.9, 11</td>
-            </tr>
-          </tbody>
-        </table>
-        <div style="margin-top:12px;display:flex;gap:12px;align-items:center;font-size:12.5px;color:var(--ink-soft);">
-          <span class="tag ochre">Also Implemented &amp; Stress-Tested</span>
-          <span><code>PetersonLock</code> (2-thread software mutex), <code>TestAndSet</code> / <code>HWMutex</code> (FIFO mutual-exclusion demo), <code>ListQueue&lt;T&gt;</code> (Java Monitor queue), and <code>LamportClock</code> (<code>lecture5-2</code> / <code>lecture10</code> broadcast sequence numbers).</span>
-        </div>
-      </div>
-      <div class="slide-foot">
-        <span>CMPE 436 — UNDERCOOKED</span>
-        <span>07 / 15</span>
-      </div>
-    </section>
-
-    <!-- ==================== SLIDE 08: BAKERY LOCK ==================== -->
-    <section class="slide" data-title="Contested Stations: Lamport's BakeryLock" data-notes="Bakery uses bounded thread slots and volatile holders. Immutable ticket digits preserve ordering across integer boundaries. Waiting is ordered by ticket and slot ID.">
-      <div class="slide-top">
-        <span class="kicker"><span class="dot"></span>04 / CODE DEEP DIVE — SCENARIO C2</span>
-        <span class="slide-ref">CMPE 436 LECTURE 2 (SLIDES 31–33) · MUTUAL EXCLUSION</span>
-      </div>
-      <div class="slide-body">
-        <h2>Contested Stations: Lamport's <code>BakeryLock</code></h2>
-        <div class="grid-55-45">
-          <div class="code-panel">
-            <div class="code-head">
-              <span>server/.../concurrency/BakeryLock.java</span>
-              <span class="lang java">Java · Bakery protocol excerpt</span>
-            </div>
-<pre class="tiny"><span class="kw">private static final class</span> <span class="ty">TicketSlot</span> {
-  <span class="kw">volatile int</span>[] value; <span class="cm">// Immutable digits, null when idle</span>
-}
-
-<span class="kw">public void</span> <span class="fn">requestCS</span>(<span class="kw">int</span> pid) {
-  choosing[pid].value = <span class="kw">true</span>;
-  <span class="kw">int</span>[] max = <span class="kw">null</span>;
-  <span class="kw">for</span> (<span class="kw">int</span> j = <span class="num">0</span>; j &lt; numThreads; j++) {
-    <span class="kw">int</span>[] ticket = number[j].value;
-    <span class="kw">if</span> (ticket != <span class="kw">null</span> &amp;&amp; (max == <span class="kw">null</span> || <span class="fn">compareTickets</span>(ticket, max) &gt; <span class="num">0</span>))
-      max = ticket;
-  }
-<span class="hl">  <span class="kw">int</span>[] own = <span class="fn">nextTicket</span>(max); <span class="cm">// Carry to another digit when needed</span></span>
-  number[pid].value = own;
-  choosing[pid].value = <span class="kw">false</span>;
-
-  <span class="kw">for</span> (<span class="kw">int</span> j = <span class="num">0</span>; j &lt; numThreads; j++) {
-    <span class="kw">if</span> (j == pid) <span class="kw">continue</span>;
-    <span class="kw">while</span> (choosing[j].value) <span class="ty">Thread</span>.<span class="fn">yield</span>();
-    <span class="kw">while</span> (<span class="kw">true</span>) {
-      <span class="kw">int</span>[] other = number[j].value;
-      <span class="kw">if</span> (other == <span class="kw">null</span>) <span class="kw">break</span>;
-      <span class="kw">int</span> order = <span class="fn">compareTickets</span>(other, own);
-      <span class="kw">if</span> (order &gt; <span class="num">0</span> || (order == <span class="num">0</span> &amp;&amp; j &gt; pid)) <span class="kw">break</span>;
-      <span class="ty">Thread</span>.<span class="fn">yield</span>();
-    }
-  }
-}
-
-<span class="kw">public void</span> <span class="fn">releaseCS</span>(<span class="kw">int</span> pid) { number[pid].value = <span class="kw">null</span>; }</pre>
-          </div>
-
-          <div class="col" style="gap:12px;">
-            <div class="card">
-              <h3>The Kitchen Race</h3>
-              <p style="font-size:13.5px;">
-                Chef 0 and Chef 1 stand next to <strong>Stove #0</strong> (holding 1 <code>COOKED_PATTY</code>) and tap <code>GRAB</code> at the exact same millisecond. Without exclusion, both read the patty → <strong>item duplication</strong>!
-              </p>
-            </div>
-
-            <div class="card-accent teal">
-              <h3>Why Bakery Fits Undercooked</h3>
-              <ul class="clean teal" style="margin-top:4px;">
-                <li><strong>Bounded slots (N = 6):</strong> Directly solves slide 38's caveat ("awkward for dynamic threads").</li>
-                <li><strong>Bounded overtaking:</strong> Completed registrations precede later arrivals. Concurrent registrations break ties by slot ID.</li>
-                <li><strong>Overflow-safe tickets:</strong> Successors carry across digits. The next ticket is <code>1</code> when every slot is idle.</li>
-              </ul>
-            </div>
-
-            <div class="card-accent">
-              <h3>Real Multi-Core JMM Engineering</h3>
-              <p style="font-size:13.2px;">
-                Each slot publishes an immutable ticket via a volatile reference. Each choosing flag is also volatile.
-              </p>
-            </div>
-          </div>
-        </div>
-      </div>
-      <div class="slide-foot">
-        <span>CMPE 436 — UNDERCOOKED</span>
-        <span>08 / 15</span>
-      </div>
-    </section>
-
-    <!-- ==================== SLIDE 09: DEADLOCK PREVENTION ==================== -->
-    <section class="slide" data-title="Deadlock Prevention: ResourceLocker" data-notes="Explain Scenario C6. Moving items between a chef and a station uses both locks in ascending resourceId order. Ingredient crates and trash only affect the player's held item, so their interactions use the player lock alone.">
-      <div class="slide-top">
-        <span class="kicker ochre"><span class="dot"></span>04 / CODE DEEP DIVE — SCENARIO C6</span>
-        <span class="slide-ref">CMPE 436 LECTURE 4-1 (SLIDES 9, 15) · BREAKING CIRCULAR WAIT</span>
-      </div>
-      <div class="slide-body">
-        <h2>Multi-Resource Plating &amp; Deadlock Prevention</h2>
-        <div class="grid-55-45">
-          <div class="col" style="gap:10px;">
-            <div class="code-panel" style="flex:1;">
-              <div class="code-head">
-                <span>server/.../concurrency/ResourceLocker.java</span>
-                <span class="lang java">Java · Strict Linear Ordering</span>
-              </div>
-<pre class="compact"><span class="kw">public static</span> &lt;<span class="ty">T</span>&gt; <span class="ty">T</span> <span class="fn">callWithOrderedLocks</span>(
-    <span class="kw">int</span> pid, <span class="ty">LockableResource</span> a, <span class="ty">LockableResource</span> b, <span class="ty">Action</span>&lt;<span class="ty">T</span>&gt; act) {
-
-  <span class="cm">// Always lock smaller resourceId first → breaks Circular Wait</span>
-<span class="hl">  <span class="ty">LockableResource</span> first  = (a.<span class="fn">getResourceId</span>() &lt; b.<span class="fn">getResourceId</span>()) ? a : b;</span>
-<span class="hl">  <span class="ty">LockableResource</span> second = (a.<span class="fn">getResourceId</span>() &lt; b.<span class="fn">getResourceId</span>()) ? b : a;</span>
-
-  first.<span class="fn">getLock</span>().<span class="fn">requestCS</span>(pid);
-  <span class="kw">try</span> {
-    second.<span class="fn">getLock</span>().<span class="fn">requestCS</span>(pid);
-    <span class="kw">try</span> {
-      <span class="kw">return</span> act.<span class="fn">execute</span>();
-    } <span class="kw">finally</span> { second.<span class="fn">getLock</span>().<span class="fn">releaseCS</span>(pid); }
-  } <span class="kw">finally</span> { first.<span class="fn">getLock</span>().<span class="fn">releaseCS</span>(pid); }
-}</pre>
-            </div>
-
-            <div class="code-panel">
-              <div class="code-head">
-                <span>server/.../game/Room.java — handleInteract()</span>
-                <span class="lang java">Java · Interaction protocol excerpt</span>
-              </div>
-<pre class="tiny"><span class="ty">ResourceLocker</span>.<span class="fn">withLock</span>(pid, player, () -&gt; {
-  <span class="ty">Station</span> station = map.<span class="fn">getFacingStation</span>(
-      player.<span class="fn">getX</span>(), player.<span class="fn">getY</span>(), player.<span class="fn">getFacing</span>());
-  <span class="kw">if</span> (station != <span class="kw">null</span> &amp;&amp; station.<span class="fn">hasInteractionLock</span>())
-    <span class="ty">ResourceLocker</span>.<span class="fn">withLock</span>(pid, station, action);
-  <span class="kw">else if</span> (station != <span class="kw">null</span>) action.<span class="fn">run</span>(); <span class="cm">// Crates and trash</span>
-});</pre>
-            </div>
-          </div>
-
-          <div class="col" style="gap:12px;">
-            <div class="card" style="padding:14px;">
-              <h3 style="margin-bottom:10px;">Wait-For Graph: Cycle vs. Total Order</h3>
-              <svg viewBox="0 0 420 228" width="100%" xmlns="http://www.w3.org/2000/svg" style="font-family:Inter, sans-serif;">
-                <!-- Bad side -->
-                <rect x="4" y="4" width="194" height="218" rx="5" fill="#FBECE9" stroke="#ECC2B9"/>
-                <text x="16" y="24" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700" fill="#A83222">UNORDERED → DEADLOCK</text>
-
-                <rect x="24" y="46" width="66" height="34" rx="4" fill="#FFFFFF" stroke="#D94E3B" stroke-width="1.4"/>
-                <text x="57" y="67" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" font-weight="700" fill="#14161A">Res A</text>
-
-                <rect x="114" y="46" width="66" height="34" rx="4" fill="#FFFFFF" stroke="#D94E3B" stroke-width="1.4"/>
-                <text x="147" y="67" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" font-weight="700" fill="#14161A">Res B</text>
-
-                <circle cx="57" cy="146" r="22" fill="#161920"/>
-                <text x="57" y="150" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" font-weight="700" fill="#F4F2EC">T1</text>
-
-                <circle cx="147" cy="146" r="22" fill="#161920"/>
-                <text x="147" y="150" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" font-weight="700" fill="#F4F2EC">T2</text>
-
-                <!-- Cycle arrows -->
-                <line x1="57" y1="80" x2="57" y2="122" stroke="#14161A" stroke-width="1.5"/>
-                <line x1="147" y1="80" x2="147" y2="122" stroke="#14161A" stroke-width="1.5"/>
-                <line x1="74" y1="130" x2="130" y2="83" stroke="#D94E3B" stroke-width="1.7" stroke-dasharray="4 2"/>
-                <line x1="130" y1="130" x2="74" y2="83" stroke="#D94E3B" stroke-width="1.7" stroke-dasharray="4 2"/>
-
-                <text x="101" y="192" text-anchor="middle" font-size="11" font-weight="600" fill="#A83222">T1 holds A, waits B</text>
-                <text x="101" y="208" text-anchor="middle" font-size="11" font-weight="600" fill="#A83222">T2 holds B, waits A</text>
-
-                <!-- Good side -->
-                <rect x="212" y="4" width="204" height="218" rx="5" fill="#E6F3F2" stroke="#B6DCD9"/>
-                <text x="224" y="24" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700" fill="#195E59">ORDERED → ACYCLIC DAG</text>
-
-                <rect x="234" y="46" width="160" height="36" rx="4" fill="#FFFFFF" stroke="#237A74" stroke-width="1.5"/>
-                <text x="314" y="62" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" font-weight="700" fill="#14161A">Player (id: 0..3)</text>
-                <text x="314" y="76" text-anchor="middle" font-size="9.5" fill="#237A74">Always acquired 1st</text>
-
-                <line x1="314" y1="82" x2="314" y2="124" stroke="#237A74" stroke-width="2"/>
-                <polygon points="309,119 319,119 314,127" fill="#237A74"/>
-
-                <rect x="234" y="128" width="160" height="36" rx="4" fill="#FFFFFF" stroke="#237A74" stroke-width="1.5"/>
-                <text x="314" y="144" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" font-weight="700" fill="#14161A">Station (id: 10..49)</text>
-                <text x="314" y="158" text-anchor="middle" font-size="9.5" fill="#237A74">Always acquired 2nd</text>
-
-                <text x="314" y="192" text-anchor="middle" font-size="11" font-weight="600" fill="#195E59">Every edge goes strictly</text>
-                <text x="314" y="208" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" font-weight="700" fill="#195E59">id(first) &lt; id(second)</text>
-              </svg>
-            </div>
-
-            <div class="card-accent ochre">
-              <h3>Proven by Contradiction</h3>
-              <p style="font-size:13.2px;">
-                If a circular wait existed, resource IDs around the cycle would satisfy <code>id₁ &lt; id₂ &lt; … &lt; id₁</code> — impossible. Verified under opposing <code>(a,b)</code> vs. <code>(b,a)</code> transfer stress tests with <strong>0 deadlocks</strong>.
-              </p>
-            </div>
-          </div>
-        </div>
-      </div>
-      <div class="slide-foot">
-        <span>CMPE 436 — UNDERCOOKED</span>
-        <span>09 / 15</span>
-      </div>
-    </section>
-
-    <!-- ==================== SLIDE 10: BOUNDED BUFFER & SEMAPHORES ==================== -->
-    <section class="slide" data-title="Producer–Consumer: Semaphores & BoundedBuffer" data-notes="Highlight the classic Bounded Buffer Attempt 2 vs Attempt 3 deadlock trap from Lecture 3 slides 17–19. Show how our CountingSemaphore uses FIFO admission and waits while the head cannot take a permit, and how BoundedBuffer always acquires emptySlots.P() or filledSlots.P() BEFORE mutex.P(). Mention it powers our 64-frame BroadcastQueue so slow mobile TCP sockets never stall the 20 Hz GameTickThread.">
-      <div class="slide-top">
-        <span class="kicker teal"><span class="dot"></span>04 / CODE DEEP DIVE — SCENARIOS C3 &amp; C7</span>
-        <span class="slide-ref">CMPE 436 LECTURE 3 (SLIDES 10–20) · PRODUCER–CONSUMER</span>
-      </div>
-      <div class="slide-body">
-        <h2>Custom Semaphores &amp; Deadlock-Free <code>BoundedBuffer&lt;T&gt;</code></h2>
-        <div class="grid-55-45">
-          <div class="col" style="gap:10px;">
-            <div class="code-panel" style="flex:1;">
-              <div class="code-head">
-                <span>server/.../concurrency/BoundedBuffer.java</span>
-                <span class="lang java">Java · Attempt 2 Ordering</span>
-              </div>
-<pre class="compact"><span class="kw">private final</span> <span class="ty">BinarySemaphore</span>   mutex       = <span class="kw">new</span> <span class="ty">BinarySemaphore</span>(<span class="kw">true</span>);
-<span class="kw">private final</span> <span class="ty">CountingSemaphore</span> emptySlots;  <span class="cm">// initially capacity</span>
-<span class="kw">private final</span> <span class="ty">CountingSemaphore</span> filledSlots; <span class="cm">// initially 0</span>
-
-<span class="kw">public void</span> <span class="fn">deposit</span>(<span class="ty">T</span> item) {
-<span class="hl-teal">  emptySlots.<span class="fn">P</span>();   <span class="cm">// 1. Wait for free slot FIRST (no mutex held!)</span></span>
-  mutex.<span class="fn">P</span>();        <span class="cm">// 2. Enter circular buffer CS</span>
-  <span class="kw">try</span> {
-    buffer[inBuf] = item;
-    inBuf = (inBuf + <span class="num">1</span>) % capacity;
-    count++;
-  } <span class="kw">finally</span> { mutex.<span class="fn">V</span>(); }
-  filledSlots.<span class="fn">V</span>();  <span class="cm">// 3. Wake blocked consumer</span>
-}
-
-<span class="kw">public</span> <span class="ty">T</span> <span class="fn">fetch</span>() {
-<span class="hl-teal">  filledSlots.<span class="fn">P</span>();  <span class="cm">// 1. Wait for available item FIRST</span></span>
-  mutex.<span class="fn">P</span>();
-  <span class="kw">try</span> {
-    <span class="ty">T</span> item = (<span class="ty">T</span>) buffer[outBuf];
-    buffer[outBuf] = <span class="kw">null</span>;
-    outBuf = (outBuf + <span class="num">1</span>) % capacity;
-    count--; <span class="kw">return</span> item;
-  } <span class="kw">finally</span> { mutex.<span class="fn">V</span>(); emptySlots.<span class="fn">V</span>(); }
-}</pre>
-            </div>
-          </div>
-
-          <div class="col" style="gap:11px;">
-            <div class="code-panel">
-              <div class="code-head">
-                <span>server/.../concurrency/CountingSemaphore.java</span>
-                <span class="lang java">Java Monitor Basis</span>
-              </div>
-<pre class="tiny"><span class="kw">public synchronized void</span> <span class="fn">P</span>() {
-<span class="hl">  waiters.<span class="fn">awaitUninterruptibly</span>(<span class="kw">this</span>, () -&gt; retired || value &gt; <span class="num">0</span>);</span>
-  <span class="kw">if</span> (retired) <span class="kw">throw new</span> <span class="ty">IllegalStateException</span>();
-  value--;
-}
-<span class="cm">// V() returns a permit and calls notifyAll().</span>
-<span class="cm">// tryP() honors the queued waiters.</span></pre>
-            </div>
-
-            <div class="card-accent">
-              <h3>Why P() Order Matters (Slide 19 Trap)</h3>
-              <p style="font-size:13px;">
-                Swapping to <code>mutex.P()</code> before <code>emptySlots.P()</code> causes <strong>instant deadlock</strong> when full: Producer sleeps holding <code>mutex</code>, so Consumer can never enter to free a slot!
-              </p>
-            </div>
-
-            <div class="card-accent teal">
-              <h3>Used in 2 Critical Pipelines</h3>
-              <ul class="clean teal" style="margin-top:4px;">
-                <li><strong>BroadcastQueue (Cap 64):</strong> Decouples 20 Hz <code>GameTickThread</code> from slow mobile TCP writes drained by <code>RoomBroadcasterThread</code>.</li>
-                <li><strong>OrderBoard (Cap 5):</strong> Blocks <code>OrderGeneratorThread</code> on <code>emptySlots.P()</code> with 0% CPU when 5 orders are active.</li>
-              </ul>
-            </div>
-          </div>
-        </div>
-      </div>
-      <div class="slide-foot">
-        <span>CMPE 436 — UNDERCOOKED</span>
-        <span>10 / 15</span>
-      </div>
-    </section>
-
-    <!-- ==================== SLIDE 11: ATOMIC ORDERS & DISHWASHER ==================== -->
-    <section class="slide" data-title="Atomic Order Transactions & PlatePool" data-notes="Show two gameplay-critical code patterns side-by-side: (1) Left: OrderBoard.tryCompleteOrder executes matching, completion flag, removal, and scoring as a single atomic transaction under orderMutex so two chefs serving the last Burger (or serving at exact expiry millisecond) can never double-score. (2) Right: PlatePool + DishwasherThread using CountingSemaphore event ordering while keeping player TCP grabs non-blocking.">
-      <div class="slide-top">
-        <span class="kicker"><span class="dot"></span>04 / CODE DEEP DIVE — SCENARIOS C4 &amp; C5</span>
-        <span class="slide-ref">ATOMIC TRANSACTIONS (LEC 3 p.66) · EVENT ORDERING (LEC 3 p.12)</span>
-      </div>
-      <div class="slide-body">
-        <h2>Atomic Order Serving &amp; Semaphore Dishwasher Pool</h2>
-        <div class="grid-2" style="gap:18px;">
-          <!-- Left: OrderBoard Atomic Transaction -->
-          <div class="col" style="gap:10px;">
-            <div class="code-panel" style="flex:1;">
-              <div class="code-head">
-                <span>server/.../game/OrderBoard.java</span>
-                <span class="lang java">C4 · Atomic Serve</span>
-              </div>
-<pre class="compact"><span class="kw">public</span> <span class="ty">ServeResult</span> <span class="fn">tryCompleteOrder</span>(<span class="ty">Item</span> dish, <span class="kw">long</span> now) {
-  <span class="ty">Recipe</span> target = <span class="ty">Recipe</span>.<span class="fn">matchPlate</span>(dish);
-
-<span class="hl">  orderMutex.<span class="fn">P</span>(); <span class="cm">// Same mutex used by expireOverdueOrders()!</span></span>
-  <span class="kw">try</span> {
-    <span class="ty">Order</span> match = <span class="fn">findOldestActive</span>(target, now);
-    <span class="kw">if</span> (match != <span class="kw">null</span>) {
-      match.<span class="fn">markCompleted</span>();
-      activeOrders.<span class="fn">remove</span>(match);
-      emptySlots.<span class="fn">V</span>(); <span class="cm">// Return capacity to this shift</span>
-      score += target.<span class="fn">getBasePoints</span>() + speedBonus + comboBonus;
-      combo++;
-    } <span class="kw">else</span> {
-      score = <span class="ty">Math</span>.<span class="fn">max</span>(<span class="num">0</span>, score - WRONG_DISH_PENALTY);
-      combo = <span class="num">0</span>;
-    }
-  } <span class="kw">finally</span> { orderMutex.<span class="fn">V</span>(); }
-
-  <span class="kw">return</span> result;
-}</pre>
-            </div>
-            <div class="card-muted" style="padding:10px 13px;font-size:12.6px;">
-              <strong>Safety Guarantee:</strong> Every order reaches <strong>at most one</strong> terminal state (<code>COMPLETED</code> or <code>EXPIRED</code>) — never both, never twice.
-            </div>
-          </div>
-
-          <!-- Right: PlatePool & DishwasherThread -->
-          <div class="col" style="gap:10px;">
-            <div class="code-panel" style="flex:1;">
-              <div class="code-head">
-                <span>server/.../game/PlatePool.java</span>
-                <span class="lang java">C5 · Shift-safe protocol excerpt</span>
-              </div>
-<pre class="tiny"><span class="cm">// Serving signals the current shift under plateMutex.</span>
-plateMutex.<span class="fn">P</span>();
-<span class="kw">try</span> {
-  washingPlates++;
-  dirtyPlates.<span class="fn">V</span>();
-} <span class="kw">finally</span> { plateMutex.<span class="fn">V</span>(); }
-
-<span class="cm">// Dishwasher receives one permit before starting the wash.</span>
-<span class="ty">CountingSemaphore</span> shiftPlates = dirtyPlates;
-shiftPlates.<span class="fn">PInterruptible</span>();
-<span class="kw">try</span> {
-  <span class="ty">Thread</span>.<span class="fn">sleep</span>(ms);
-  plateMutex.<span class="fn">PInterruptible</span>();
-} <span class="kw">catch</span> (<span class="ty">InterruptedException</span> e) {
-  shiftPlates.<span class="fn">V</span>();
-  <span class="kw">throw</span> e;
-}
-<span class="kw">try</span> {
-<span class="hl">  <span class="kw">if</span> (shiftPlates != dirtyPlates) <span class="kw">throw new</span> <span class="ty">InterruptedException</span>();</span>
-  washingPlates--;
-  cleanPlates++;
-} <span class="kw">finally</span> { plateMutex.<span class="fn">V</span>(); }</pre>
-            </div>
-            <div class="card-muted" style="padding:10px 13px;font-size:12.6px;">
-              <strong>Conservation Invariant:</strong> <code>dispenser + inHands/counters + washing == 4</code> always.
-            </div>
-          </div>
-        </div>
-      </div>
-      <div class="slide-foot">
-        <span>CMPE 436 — UNDERCOOKED</span>
-        <span>11 / 15</span>
-      </div>
-    </section>
-
-    <!-- ==================== SLIDE 12: READERS-WRITERS & MONITORS ==================== -->
-    <section class="slide" data-title="ReadersWritersLock, RoomStateMonitor & LamportClock" data-notes="The FIFO monitor admits readers and writers in queue order. Adjacent readers can share access. The broadcaster takes an interruptible read and assigns sequence numbers after dequeue.">
-      <div class="slide-top">
-        <span class="kicker teal"><span class="dot"></span>04 / CODE DEEP DIVE — SCENARIOS C8 &amp; C9</span>
-        <span class="slide-ref">READERS–WRITERS · MESA MONITORS · LAMPORT LOGICAL CLOCK</span>
-      </div>
-      <div class="slide-body">
-        <h2>FIFO <code>ReadersWritersLock</code>, Monitors &amp; Logical Clocks</h2>
-        <div class="grid-2" style="gap:18px;">
-          <!-- Left: ReadersWritersLock -->
-          <div class="col" style="gap:10px;">
-            <div class="code-panel" style="flex:1;">
-              <div class="code-head">
-                <span>server/.../concurrency/ReadersWritersLock.java</span>
-                <span class="lang java">C8 · FIFO Monitor</span>
-              </div>
-<pre class="tiny"><span class="kw">public synchronized void</span> <span class="fn">startRead</span>() {
-<span class="hl">  waiters.<span class="fn">awaitUninterruptibly</span>(<span class="kw">this</span>, () -&gt; !activeWriter);</span>
-  activeReaders++;
-}
-
-<span class="kw">public synchronized void</span> <span class="fn">endRead</span>() {
-  activeReaders--;
-  <span class="kw">if</span> (activeReaders == <span class="num">0</span>) <span class="fn">notifyAll</span>();
-}
-
-<span class="kw">public synchronized void</span> <span class="fn">startWrite</span>() {
-<span class="hl">  waiters.<span class="fn">awaitUninterruptibly</span>(<span class="kw">this</span>, () -&gt; !activeWriter &amp;&amp; activeReaders == <span class="num">0</span>);</span>
-  activeWriter = <span class="kw">true</span>;
-}
-
-<span class="kw">public synchronized void</span> <span class="fn">endWrite</span>() {
-  activeWriter = <span class="kw">false</span>;
-  <span class="fn">notifyAll</span>();
-}
-
-<span class="cm">// The broadcaster uses startReadInterruptibly() during shutdown.</span></pre>
-            </div>
-            <div class="card-muted" style="padding:9px 13px;font-size:12.5px;">
-              Adjacent readers can share access. Snapshots and lifecycle changes take exclusive access. Cancellation removes the waiting request.
-            </div>
-          </div>
-
-          <!-- Right: RoomStateMonitor + LamportClock -->
-          <div class="col" style="gap:10px;">
-            <div class="code-panel">
-              <div class="code-head">
-                <span>server/.../game/RoomStateMonitor.java</span>
-                <span class="lang java">C9 · Mesa Monitor</span>
-              </div>
-<pre class="compact"><span class="kw">public synchronized boolean</span> <span class="fn">waitUntilPlaying</span>()
-    <span class="kw">throws</span> <span class="ty">InterruptedException</span> {
-  <span class="cm">// Strict while-loop protects against spurious wakeups</span>
-<span class="hl-teal">  <span class="kw">while</span> (state == <span class="ty">State</span>.WAITING || state == <span class="ty">State</span>.FINISHED) {</span>
-    <span class="fn">wait</span>();
-  }
-  <span class="kw">return</span> state == <span class="ty">State</span>.PLAYING;
-}
-
-<span class="kw">public synchronized void</span> <span class="fn">transitionTo</span>(<span class="ty">State</span> next) {
-  <span class="kw">this</span>.state = next;
-<span class="hl-teal">  <span class="fn">notifyAll</span>(); <span class="cm">// Wakes Tick, OrderGen, Dishwasher together</span></span>
-}</pre>
-            </div>
-
-            <div class="code-panel" style="flex:1;">
-              <div class="code-head">
-                <span>server/.../concurrency/LamportClock.java</span>
-                <span class="lang java">Lecture 5-2 / 10</span>
-              </div>
-<pre class="compact"><span class="kw">public class</span> <span class="ty">LamportClock</span> {
-  <span class="kw">private long</span> time = <span class="num">0</span>;
-
-  <span class="kw">public synchronized long</span> <span class="fn">tick</span>() { <span class="kw">return</span> ++time; }
-  <span class="kw">public synchronized long</span> <span class="fn">update</span>(<span class="kw">long</span> recv) {
-    time = <span class="ty">Math</span>.<span class="fn">max</span>(time, recv) + <span class="num">1</span>;
-    <span class="kw">return</span> time;
-  }
-}</pre>
-            </div>
-
-            <div class="card-muted" style="padding:9px 13px;font-size:12.5px;">
-              The broadcaster assigns <code>seq</code> after dequeue, so clients see room broadcasts in increasing sequence order.
-            </div>
-          </div>
-        </div>
-      </div>
-      <div class="slide-foot">
-        <span>CMPE 436 — UNDERCOOKED</span>
-        <span>12 / 15</span>
-      </div>
-    </section>
-
-    <!-- ==================== SLIDE 13: GLOBAL LOCK HIERARCHY PROOF ==================== -->
-    <section class="slide" data-title="Lock Hierarchy and Circular Wait" data-notes="Explain why ascending application locks prevent circular wait. Even if every individual class is thread-safe, nesting locks carelessly across layers can deadlock. Our server enforces a strict 6-level partial order (DAG) plus the Critical Non-Blocking Rule: blocking condition semaphores are never called while holding any other lock.">
-      <div class="slide-top">
-        <span class="kicker ochre"><span class="dot"></span>05 / FORMAL SAFETY PROOF</span>
-        <span class="slide-ref">ACYCLIC APPLICATION LOCK GRAPH</span>
-      </div>
-      <div class="slide-body">
-        <h2>Lock Hierarchy — Preventing Circular Wait</h2>
-        <div class="grid-60-40">
-          <!-- 6-Level Hierarchy SVG -->
-          <div class="card" style="padding:14px 18px;display:flex;align-items:center;justify-content:center;">
-            <svg viewBox="0 0 650 470" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg" style="font-family:Inter, sans-serif;">
-              <!-- Level 0 -->
-              <rect x="20" y="10" width="610" height="54" rx="5" fill="#161920"/>
-              <rect x="30" y="20" width="76" height="34" rx="4" fill="#D94E3B"/>
-              <text x="68" y="42" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="12" font-weight="700" fill="#FFFFFF">LEVEL 0</text>
-              <text x="122" y="34" font-family="JetBrains Mono, monospace" font-size="13" font-weight="700" fill="#F4F2EC">RoomRegistry.registryMutex</text>
-              <text x="122" y="52" font-size="11.5" fill="#A6ADB9">BinarySemaphore — room create / join / leave only (never nests deeper)</text>
-
-              <line x1="325" y1="64" x2="325" y2="82" stroke="#767B86" stroke-width="1.6"/>
-              <polygon points="320,78 330,78 325,85" fill="#767B86"/>
-
-              <!-- Level 1 -->
-              <rect x="20" y="86" width="610" height="54" rx="5" fill="#FFFFFF" stroke="#2D4A6E" stroke-width="1.5"/>
-              <rect x="30" y="96" width="76" height="34" rx="4" fill="#2D4A6E"/>
-              <text x="68" y="118" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="12" font-weight="700" fill="#FFFFFF">LEVEL 1</text>
-              <text x="122" y="110" font-family="JetBrains Mono, monospace" font-size="13" font-weight="700" fill="#14161A">Room.rwLock &amp; Room.stateMonitor</text>
-              <text x="122" y="128" font-size="11.5" fill="#4A4F5A">FIFO room lock · Shared actions, exclusive snapshots and lifecycle</text>
-
-              <line x1="325" y1="140" x2="325" y2="158" stroke="#767B86" stroke-width="1.6"/>
-              <polygon points="320,154 330,154 325,161" fill="#767B86"/>
-
-              <!-- Level 2 -->
-              <rect x="20" y="162" width="610" height="58" rx="5" fill="#FBECE9" stroke="#D94E3B" stroke-width="1.5"/>
-              <rect x="30" y="174" width="76" height="34" rx="4" fill="#D94E3B"/>
-              <text x="68" y="196" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="12" font-weight="700" fill="#FFFFFF">LEVEL 2</text>
-              <text x="122" y="186" font-family="JetBrains Mono, monospace" font-size="13" font-weight="700" fill="#A83222">Entity Locks: Player (0..3) → Station (10..49)</text>
-              <text x="122" y="206" font-size="11.5" fill="#4A4F5A">Crates and trash lock the player alone · Multiple locks follow resourceId order</text>
-
-              <line x1="325" y1="220" x2="325" y2="238" stroke="#767B86" stroke-width="1.6"/>
-              <polygon points="320,234 330,234 325,241" fill="#767B86"/>
-
-              <!-- Level 3 -->
-              <rect x="20" y="242" width="610" height="54" rx="5" fill="#FFFFFF" stroke="#237A74" stroke-width="1.5"/>
-              <rect x="30" y="252" width="76" height="34" rx="4" fill="#237A74"/>
-              <text x="68" y="274" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="12" font-weight="700" fill="#FFFFFF">LEVEL 3</text>
-              <text x="122" y="266" font-family="JetBrains Mono, monospace" font-size="13" font-weight="700" fill="#14161A">OrderBoard.orderMutex</text>
-              <text x="122" y="284" font-size="11.5" fill="#4A4F5A">BinarySemaphore — atomic serve/expire; NEVER blocks on emptySlots.P()</text>
-
-              <line x1="325" y1="296" x2="325" y2="314" stroke="#767B86" stroke-width="1.6"/>
-              <polygon points="320,310 330,310 325,317" fill="#767B86"/>
-
-              <!-- Level 4 -->
-              <rect x="20" y="318" width="610" height="54" rx="5" fill="#FFFFFF" stroke="#B57A00" stroke-width="1.5"/>
-              <rect x="30" y="328" width="76" height="34" rx="4" fill="#B57A00"/>
-              <text x="68" y="350" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="12" font-weight="700" fill="#FFFFFF">LEVEL 4</text>
-              <text x="122" y="342" font-family="JetBrains Mono, monospace" font-size="13" font-weight="700" fill="#14161A">PlatePool.plateMutex</text>
-              <text x="122" y="360" font-size="11.5" fill="#4A4F5A">BinarySemaphore · Count and signal the same shift under one lock</text>
-
-              <line x1="325" y1="372" x2="325" y2="390" stroke="#767B86" stroke-width="1.6"/>
-              <polygon points="320,386 330,386 325,393" fill="#767B86"/>
-
-              <!-- Level 5 -->
-              <rect x="20" y="394" width="610" height="60" rx="5" fill="#EFECE4" stroke="#14161A" stroke-width="1.5"/>
-              <rect x="30" y="407" width="76" height="34" rx="4" fill="#14161A"/>
-              <text x="68" y="429" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="12" font-weight="700" fill="#FFFFFF">LEVEL 5</text>
-              <text x="122" y="420" font-family="JetBrains Mono, monospace" font-size="13" font-weight="700" fill="#14161A">BroadcastQueue.mutex</text>
-              <text x="122" y="439" font-size="11.5" fill="#4A4F5A">Leaf lock for queue access · Socket writes follow dequeue</text>
-            </svg>
-          </div>
-
-          <!-- Proof Rules Column -->
-          <div class="col" style="gap:14px;">
-            <div class="card-accent">
-              <h3>Rule 1: Strict Ascending Level</h3>
-              <p style="font-size:13.5px;">
-                A thread holding a lock at Level <code>k</code> may <strong>only</strong> acquire a lock at Level <code>&gt; k</code> (or strictly higher <code>resourceId</code> within Level 2). Every ordered acquisition follows an ascending edge.
-              </p>
-            </div>
-
-            <div class="card-accent teal">
-              <h3>Rule 2: Zero-Lock Blocking Discipline</h3>
-              <p style="font-size:13.2px;margin-bottom:8px;">
-                Blocking condition semaphores are <strong>only</strong> called by dedicated background threads while holding <strong>zero</strong> other locks:
-              </p>
-              <ul class="clean teal">
-                <li><code>emptySlots.P()</code> → <code>OrderGeneratorThread</code> only</li>
-                <li><code>dirtyPlates.P()</code> → <code>DishwasherThread</code> only</li>
-                <li><code>filledSlots.P()</code> → <code>RoomBroadcasterThread</code> only</li>
-              </ul>
-            </div>
-
-            <div class="card-accent ochre">
-              <h3>Rule 3: Player Handler Waits</h3>
-              <p style="font-size:13.5px;">
-                Player handlers check capacity without waiting for a resource to become available. They can wait for locks and socket writes.
-              </p>
-            </div>
-          </div>
-        </div>
-      </div>
-      <div class="slide-foot">
-        <span>CMPE 436 — UNDERCOOKED</span>
-        <span>13 / 15</span>
-      </div>
-    </section>
-
-    <!-- ==================== SLIDE 14: VERIFICATION & STRESS TESTS ==================== -->
-    <section class="slide" data-title="Verification & Concurrency Stress Tests" data-notes="Show concrete quantitative proof from running cd server && make test. First the Makefile enforces 0 occurrences of java.util.concurrent across the entire source tree, then ConcurrencyTestSuite hammers every primitive, gameplay race, and raw TCP load scenario.">
-      <div class="slide-top">
-        <span class="kicker teal"><span class="dot"></span>06 / VERIFICATION &amp; STRESS TESTING</span>
-        <span class="slide-ref">cd server &amp;&amp; make test · 0 j.u.c IMPORTS ENFORCED</span>
-      </div>
-      <div class="slide-body" style="gap:14px;">
-        <div style="display:flex;align-items:baseline;justify-content:space-between;">
-          <h2 style="margin-bottom:0;">Seven Automated Concurrency &amp; Load Test Suites</h2>
-          <span class="tag teal" style="font-size:12px;">grep -rn "java.util.concurrent" src/ → 0 MATCHES</span>
-        </div>
-
-        <div class="grid-3" style="flex:1;">
-          <div class="test-card">
-            <div class="test-top">
-              <span class="test-name">1. MutexStressTest</span>
-              <span class="pass-badge">PASSED</span>
-            </div>
-            <div class="test-metric">520,000 CS entries</div>
-            <div class="test-desc">
-              <code>PetersonLock</code> (100k), <code>BakeryLock</code> (120k), <code>HWMutex</code> (120k), <code>BinarySem</code> (120k), <code>LamportClock</code> (60k), + opposing <code>ResourceLocker</code> transfers (400 conserved, 0 deadlocks).
-            </div>
-          </div>
-
-          <div class="test-card">
-            <div class="test-top">
-              <span class="test-name">2. BoundedBufferTest</span>
-              <span class="pass-badge">PASSED</span>
-            </div>
-            <div class="test-metric">40,000 items · 4P/4C</div>
-            <div class="test-desc">
-              Cap=8 circular buffer verified exact checksum with zero loss/duplicates/deadlocks. <code>CountingSem(4)</code> across 8 threads capped at <code>max=4</code>. <code>ListQueue</code> monitor delivered 32,000 items.
-            </div>
-          </div>
-
-          <div class="test-card">
-            <div class="test-top">
-              <span class="test-name">3. ReadersWritersTest</span>
-              <span class="pass-badge">PASSED</span>
-            </div>
-            <div class="test-metric">24,000 writes · 6R/3W</div>
-            <div class="test-desc">
-              Observed concurrent readers and zero torn reads. A targeted FIFO test checks reader and writer admission.
-            </div>
-          </div>
-
-          <div class="test-card">
-            <div class="test-top">
-              <span class="test-name">4. DuplicateOrderRace</span>
-              <span class="pass-badge">PASSED</span>
-            </div>
-            <div class="test-metric">500 race rounds</div>
-            <div class="test-desc">
-              4 chefs racing for 1 <code>BURGER</code> across 300 rounds → strictly <strong>1 winner</strong>/round. Simultaneous serve vs. expiry across 200 rounds → <strong>0 double outcomes</strong>. Confirmed producer block at 5/5.
-            </div>
-          </div>
-
-          <div class="test-card">
-            <div class="test-top">
-              <span class="test-name">5. StationContention</span>
-              <span class="pass-badge">PASSED</span>
-            </div>
-            <div class="test-metric">400 stove races</div>
-            <div class="test-desc">
-              4 chefs simultaneously grabbing 1 <code>COOKED_PATTY</code> on Stove #0 across 400 rounds → strictly 1 pickup, <strong>0 duplications</strong>. <code>PlatePool</code> + <code>Dishwasher</code> conserved <code>4/4</code> plates across 160 serves.
-            </div>
-          </div>
-
-          <div class="test-card">
-            <div class="test-top">
-              <span class="test-name">6. TcpLoadTest</span>
-              <span class="pass-badge">PASSED</span>
-            </div>
-            <div class="test-metric">8 live TCP sockets</div>
-            <div class="test-desc">
-              8 concurrent raw <code>java.net.Socket</code> clients across 2 rooms performing lobby ready, start, concurrent <code>MOVE</code>/<code>INTERACT</code>/<code>CHOP</code>, monotonic <code>seq</code> snapshots, and <strong>0 leaked connections</strong>.
-            </div>
-          </div>
-        </div>
-
-        <div class="code-panel">
-          <div class="code-head">
-            <span>Reproducible Verification Command</span>
-            <span class="lang json">Makefile Gate</span>
-          </div>
-<pre class="tiny">$ cd server &amp;&amp; make test
-Checking CMPE 436 hard constraints (zero java.util.concurrent.*)... OK: Zero java.util.concurrent imports found.
-[PASS] MutexStressTest  [PASS] BoundedBufferStressTest  [PASS] ReadersWritersStressTest
-[PASS] DuplicateOrderRaceTest  [PASS] StationContentionTest  [PASS] TcpLoadTest
-[PASS] ConcurrencyGuaranteesTest  — ALL 7 SUITES PASSED</pre>
-        </div>
-      </div>
-      <div class="slide-foot">
-        <span>CMPE 436 — UNDERCOOKED</span>
-        <span>14 / 15</span>
-      </div>
-    </section>
-
-    <!-- ==================== SLIDE 15: LIVE DEMO & Q&A ==================== -->
-    <section class="slide dark" data-title="Live Classroom Demo & Q&A" data-notes="Transition straight into the live classroom demo! Start the server with --log-concurrency so the projector shows live [BAKERY], [ORDER_BOARD], [PLATE_POOL], and [ROOM_MONITOR] events in real time while volunteers play from their phones.">
-      <div class="slide-top">
-        <span class="kicker"><span class="dot"></span>07 / LIVE CLASSROOM DEMO</span>
-        <span class="slide-ref">MULTIPLAYER MOBILE DEMO · REAL-TIME CONCURRENCY TRACE</span>
-      </div>
-      <div class="slide-body" style="justify-content:center;gap:28px;">
-        <div>
-          <div class="cover-eyebrow">LET'S PLAY &amp; OBSERVE THE THREADS</div>
-          <h1 style="font-size:52px;">Live Demo &amp; Questions</h1>
-          <p class="cover-sub" style="margin-top:14px;max-width:860px;font-size:18px;">
-            Watch <code>BakeryLock</code>, <code>OrderBoard</code>, <code>PlatePool</code>, and <code>RoomStateMonitor</code> fire live in the server console while chefs compete in the same kitchen over raw TCP.
-          </p>
-        </div>
-
-        <div class="grid-3">
-          <div class="cover-card">
-            <div style="font-family:var(--font-mono);font-size:11px;color:#F07B68;margin-bottom:8px;">STEP 01 · SERVER TRACE</div>
-            <h3 style="color:#F4F2EC;">Run with Live Logging</h3>
-            <p style="font-size:13px;margin-top:6px;">
-              Launch the plain-Java server JAR with <code>--log-concurrency</code> to stream lock acquisitions and semaphore wakes.
-            </p>
-          </div>
-
-          <div class="cover-card">
-            <div style="font-family:var(--font-mono);font-size:11px;color:#7DC4B8;margin-bottom:8px;">STEP 02 · JOIN OVER TCP</div>
-            <h3 style="color:#F4F2EC;">Connect 2–4 Phones</h3>
-            <p style="font-size:13px;margin-top:6px;">
-              Enter GCP static IP + port <code>6789</code> on Android APK / iOS, join the same 4-letter room code, toggle Ready, and start a 90s shift.
-            </p>
-          </div>
-
-          <div class="cover-card">
-            <div style="font-family:var(--font-mono);font-size:11px;color:#F2C97D;margin-bottom:8px;">STEP 03 · TRIGGER RACES</div>
-            <h3 style="color:#F4F2EC;">Stress the Kitchen Live</h3>
-            <p style="font-size:13px;margin-top:6px;">
-              Grab the same cooked patty together, race to serve the last burger, and drain all 4 clean plates to watch <code>DishwasherThread</code> recover!
-            </p>
-          </div>
-        </div>
-
-        <div class="code-panel" style="border-color:#2F3542;">
-          <div class="code-head">
-            <span>Classroom Demo Server Command</span>
-            <span class="lang java">Plain Java 21 · GCP / Local</span>
-          </div>
-<pre class="compact">$ java -jar server/dist/undercooked-server.jar <span class="num">6789</span> --log-concurrency
-<span class="cm">[ROOM_MONITOR] State transition WAITING -&gt; PLAYING (notifyAll)</span>
-<span class="cm">[BAKERY]       Slot 0 holds Player#0 and requests Station#14 (STOVE)</span>
-<span class="cm">[ORDER_BOARD]  Atomic complete Order#3 (BURGER) +80 pts</span>
-<span class="cm">[PLATE_POOL]   Dirty plate submitted -&gt; dirtyPlates.V() (washing=1)</span></pre>
-        </div>
-      </div>
-      <div class="slide-foot">
-        <span>THANK YOU · CMPE 436 — UNDERCOOKED</span>
-        <span>15 / 15</span>
-      </div>
-    </section>
-
+    <section class="slide dark active" data-title="Undercooked" data-notes="00:00–00:30 · Introduce the kitchen as a way to see concurrent work happen on screen. The slide timings include the demo.">
+<div class="title-layout">
+  <div>
+    <h1>Undercooked</h1>
+    <p class="lead">A multiplayer kitchen built with Java threads and raw TCP</p>
+    <p class="course">Boğaziçi University · Concurrent and Distributed Programming</p>
+  </div>
+  <div class="title-rule">
+    <strong>One kitchen.<br>Shared resources.</strong>
+    <p>Chefs, timers, and network connections all work at once.</p>
   </div>
 </div>
+      <footer>01 / 19</footer>
+    </section>
 
-<!-- Progress Bar -->
-<div id="progress"></div>
+    <section class="slide" data-title="Why a shared kitchen?" data-notes="00:30–01:30 · Ask the audience what happens if both handlers read the same stove before either removes the patty. Then explain that the same problem appears in a different form at the order board and plate dispenser.">
+<h2>Why a shared kitchen?</h2>
+<p class="lead">Two chefs can reach for the same patty while the server is updating the kitchen.</p>
+<div class="three grow">
+  <article><h3>One patty</h3><p>Two pickup requests must produce one winner.</p></article>
+  <article><h3>One deadline</h3><p>Serving and expiry can race. The order must have one outcome.</p></article>
+  <article><h3>Four plates</h3><p>Chefs share a small supply while the dishwasher returns clean plates.</p></article>
+</div>
+      <footer>02 / 19</footer>
+    </section>
+
+    <section class="slide" data-title="How the game works" data-notes="01:30–02:45 · Point out the five order cards, ingredient crates and action buttons in the iPhone SE screenshot. Each dish has fixed points and an expiry time.">
+<h2>How the game works</h2>
+<p class="lead">One to four chefs move around the kitchen and fill orders together.</p>
+<div class="game-layout">
+  <figure class="game-preview">
+    <img src="../images/gameplay-iphone-se.png" width="1334" height="750"
+         alt="Undercooked on iPhone SE with five order cards, ingredient crates and the joystick, Chop and Grab controls">
+    <figcaption class="game-flow"><strong>Pick an order</strong><span aria-hidden="true">→</span><strong>Chop or cook</strong><span aria-hidden="true">→</span><strong>Assemble</strong><span aria-hidden="true">→</span><strong>Serve</strong></figcaption>
+  </figure>
+  <div>
+    <table class="recipe-summary">
+      <thead><tr><th scope="col">Recipe</th><th scope="col">Points</th><th scope="col">Time limit</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Garden Salad<span>Chopped lettuce, chopped tomato</span></th><td>40</td><td>45 sec</td></tr>
+        <tr><th scope="row">Plain Burger<span>Bun, cooked patty</span></th><td>60</td><td>55 sec</td></tr>
+        <tr><th scope="row">Cheeseburger<span>Bun, cooked patty, sliced cheese</span></th><td>80</td><td>65 sec</td></tr>
+        <tr><th scope="row">Deluxe Burger<span>Bun, cooked patty, chopped lettuce, chopped tomato</span></th><td>110</td><td>75 sec</td></tr>
+      </tbody>
+    </table>
+    <p class="recipe-penalties">An expired order costs 20 points. A wrong dish costs 10 points.</p>
+  </div>
+</div>
+      <footer>03 / 19</footer>
+    </section>
+
+    <section class="slide" data-title="What the project adds" data-notes="02:45–04:00 · Explain that the contribution is the game design and the way the server uses standard concurrency algorithms to enforce the game rules. Give chopping handoff as the main example.">
+<h2>What the project adds</h2>
+<div class="feature-list grow">
+  <div><h3>Chopping that can be handed off</h3><p>One chef advances the board. A waiting chef can take over without losing progress.</p></div>
+  <div><h3>A consistent view for every phone</h3><p>The room captures one state. A separate thread sends it to the clients.</p></div>
+  <div><h3>Races we can repeat</h3><p>Tests start competing actions together and check exactly what was picked up, served, or completed.</p></div>
+</div>
+      <footer>04 / 19</footer>
+    </section>
+
+    <section class="slide" data-title="From phone to server and back" data-notes="04:00–05:30 · Read the upper row left to right and the lower row right to left. Each connection has its own handler. Each room has a tick, an order generator, a dishwasher, and a broadcaster. The same TCP connection carries input and updates.">
+<h2>From phone to server and back</h2>
+<div class="architecture" role="group" aria-label="Commands travel from a phone to its handler and the room. Room updates travel from the game tick through the broadcaster back to the phone.">
+  <div class="arch-box"><h3>Phone</h3><p>Joystick, Grab, Chop</p></div>
+  <div class="edge"><span>TCP :6789</span><b aria-hidden="true">→</b></div>
+  <div class="arch-box"><h3>Client handler</h3><p>One thread per connection</p></div>
+  <div class="edge"><span>Commands</span><b aria-hidden="true">→</b></div>
+  <div class="arch-box server-box"><h3>Game room</h3><p>Players, stations, orders, and plates</p></div>
+  <div class="return-edge" aria-hidden="true">↓</div>
+  <div class="arch-box"><h3>Same phone</h3><p>Draws the latest room state</p></div>
+  <div class="edge"><span>Same socket</span><b aria-hidden="true">←</b></div>
+  <div class="arch-box"><h3>Broadcaster</h3><p>Sends queued updates</p></div>
+  <div class="edge"><span>Queue</span><b aria-hidden="true">←</b></div>
+  <div class="arch-box server-box"><h3>Game tick</h3><p>Moves chefs and updates timers every 50 ms</p></div>
+</div>
+<p class="under">The room also runs an order generator and a dishwasher. The server uses Java 21.</p>
+      <footer>05 / 19</footer>
+    </section>
+
+    <section class="slide" data-title="Where the kitchen needs concurrency" data-notes="05:30–06:30 · Read the first two rows to show the link from a player action to its shared state. Use the rest as a map for the code slides.">
+<h2>Where the kitchen needs concurrency</h2>
+<table class="map">
+  <thead><tr><th>Situation</th><th>What can go wrong</th><th>How the server handles it</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Several phones connect</th><td>Waiting for client input could block new connections.</td><td>Each socket gets its own handler thread.</td></tr>
+    <tr><th scope="row">Two chefs use one station</th><td>They could take the same item or speed up chopping.</td><td>A Bakery lock guards the station. A board keeps one owner.</td></tr>
+    <tr><th scope="row">The order board fills up</th><td>New tickets could exceed the five-order limit.</td><td>A counting semaphore tracks free slots.</td></tr>
+    <tr><th scope="row">Delivery races expiry</th><td>One order could be counted twice.</td><td>Serving and expiry use the same mutex.</td></tr>
+    <tr><th scope="row">All plates are in use</th><td>The dishwasher could miss a dirty plate.</td><td>Serving signals the dishwasher with a semaphore.</td></tr>
+    <tr><th scope="row">An item changes hands</th><td>Threads could wait on each other’s locks.</td><td>Lock the player before the station.</td></tr>
+    <tr><th scope="row">A socket sends slowly</th><td>Sending an update could pause the game tick.</td><td>A bounded queue separates the tick from socket writes.</td></tr>
+    <tr><th scope="row">A snapshot overlaps a move</th><td>It could show an item in two places.</td><td>Snapshot capture takes exclusive room access.</td></tr>
+    <tr><th scope="row">A shift has not started</th><td>Room workers could keep checking in a loop.</td><td>Workers wait on a monitor until the room state changes.</td></tr>
+    <tr><th scope="row">Clients create or join rooms</th><td>Concurrent requests could clash in the room list.</td><td>A binary semaphore protects the room directory.</td></tr>
+  </tbody>
+</table>
+      <footer>06 / 19</footer>
+    </section>
+
+    <section class="slide" data-title="A button press becomes a Java call" data-notes="06:30–08:00 · Point to the newline in the mobile code. The server uses readLine to recover each command. The handler already knows the socket’s player ID. It does not take a player ID from the message.">
+<h2>A button press becomes a Java call</h2>
+  <div class="code-stack grow">
+    <p class="step"><b>1</b> The phone writes one JSON message followed by a newline.</p>
+    <figure class="source"><figcaption><strong>UndercookedTcpClient.send</strong><a href="../../mobile/src/net/tcpClient.ts">mobile/src/net/tcpClient.ts:76</a></figcaption><pre><span class="key-line">this.socket.write(JSON.stringify(msg) + &#x27;\n&#x27;, &#x27;utf8&#x27;);</span></pre></figure>
+    <p class="step"><b>2</b> The handler reads the command and calls the current room with this connection’s player ID.</p>
+    <figure class="source"><figcaption><strong>ClientHandlerThread.handleMessage</strong><a href="../../server/src/undercooked/net/ClientHandlerThread.java">server/src/undercooked/net/ClientHandlerThread.java:131–136</a></figcaption><pre>case &quot;CHOP&quot; -&gt; {
+    Room room = conn.getCurrentRoom();
+    if (room != null) {
+<span class="key-line">        room.handleChop(conn.getPlayerId(), MiniJson.getBool(msg, &quot;active&quot;, false));</span>
+    }
+}</pre></figure>
+  </div>
+  <p class="under">The accept loop in <code>UndercookedServer.serveForever</code> starts a separate handler for each socket.</p>
+      <footer>07 / 19</footer>
+    </section>
+
+    <section class="slide" data-title="One patty can only be picked up once" data-notes="08:00–09:45 · Start at the two lines that move the item. Both player and station are locked before the check. The interaction takes the player lock before the station lock. Show how the helper releases each lock in a finally block.">
+<h2>One patty can only be picked up once</h2>
+  <div class="code-stack grow">
+    <p class="step"><b>1</b> While both locks are held, the pickup fills the player’s hand and clears the stove.</p>
+    <figure class="source"><figcaption><strong>Room.performInteractionLocked</strong><a href="../../server/src/undercooked/game/Room.java">server/src/undercooked/game/Room.java:384–386</a></figcaption><pre>if (held == null &amp;&amp; stationItem != null) {
+<span class="key-line">    player.setHeldItem(stationItem);</span>
+<span class="key-line">    station.setItem(null);</span></pre></figure>
+    <p class="step"><b>2</b> Pickup takes the player lock first. The helper releases each lock when its action ends.</p>
+    <figure class="source"><figcaption><strong>ResourceLocker.withLock</strong><a href="../../server/src/undercooked/concurrency/ResourceLocker.java">server/src/undercooked/concurrency/ResourceLocker.java:22–27</a></figcaption><pre><span class="key-line">resource.getLock().requestCS(pid);</span>
+try {
+    action.run();
+} finally {
+<span class="key-line">    resource.getLock().releaseCS(pid);</span>
+}</pre></figure>
+  </div>
+  <p class="under">A single lock order prevents a cycle. The later pickup sees an empty stove.</p>
+      <footer>08 / 19</footer>
+    </section>
+
+    <section class="slide" data-title="How the Bakery lock picks a turn" data-notes="09:45–11:10 · Explain that a thread first takes a ticket larger than visible tickets. The code shown is the inner wait loop. The choosing flag prevents reading a half-published choice. Keep the focus on how the two stove contenders take turns.">
+<h2>How the Bakery lock picks a turn</h2>
+  <div class="two grow">
+    <div class="feature-list">
+      <div><h3>Pick a ticket</h3><p>Each thread publishes a number larger than the ticket numbers it can see.</p></div>
+      <div><h3>Wait for your turn</h3><p>The smaller ticket goes first. If tickets match, the smaller thread slot goes first.</p></div>
+      <div><h3>Leave the station</h3><p>Clearing the ticket lets the next thread enter.</p></div>
+    </div>
+    <div class="aside-code"><p>Here the other thread has a later turn, so the loop can stop waiting for it.</p><figure class="source"><figcaption><strong>BakeryLock.requestCS</strong><a href="../../server/src/undercooked/concurrency/BakeryLock.java">server/src/undercooked/concurrency/BakeryLock.java:69–73</a></figcaption><pre>int order = compareTickets(otherTicket, ownTicket);
+<span class="key-line">if (order &gt; 0 || (order == 0 &amp;&amp; j &gt; pid)) {</span>
+    break;
+}
+Thread.yield();</pre></figure></div>
+  </div>
+      <footer>09 / 19</footer>
+    </section>
+
+    <section class="slide" data-title="Chopping can pass to another chef" data-notes="11:10–12:55 · Walk through the owner check first. The second loop only runs if the current owner could not advance the board. The board lock protects each update. Ownership lives between ticks and is cleared when the chef releases the button, turns away, or leaves.">
+<h2>Chopping can pass to another chef</h2>
+  <p class="lead">The tick tries the owner first and returns after one successful update.</p>
+  <figure class="source"><figcaption><strong>Room.stepChoppingBoard</strong><a href="../../server/src/undercooked/game/Room.java">server/src/undercooked/game/Room.java:535–545</a></figcaption><pre>if (owner != null) {
+<span class="key-line">    if (tryAdvanceChop(board, owner, true, dtMs, pendingEvents)) {</span>
+        return;
+    }
+<span class="key-line">    ResourceLocker.withLock(TICK_THREAD_SLOT, board, () -&gt; board.releaseChop(owner));</span>
+}
+for (Player player : seats) {
+<span class="key-line">    if (player != null &amp;&amp; tryAdvanceChop(board, player, false, dtMs, pendingEvents)) {</span>
+        return;
+    }
+}</pre></figure>
+  <p class="under">If the owner lets go, a chef still holding Chop can take over. The board keeps the progress between ticks.</p>
+      <footer>10 / 19</footer>
+    </section>
+
+    <section class="slide" data-title="Serving and expiry share one lock" data-notes="12:55–14:25 · Show the order match, removal, and base points as one update inside orderMutex. Then explain that the tick uses the same lock to expire orders. The first action to resolve an order removes it from the list.">
+<h2>Serving and expiry share one lock</h2>
+  <div class="two grow">
+    <div class="feature-list">
+      <div><h3>A chef serves</h3><p>Find the oldest matching order before its deadline. Remove it and add the recipe’s points.</p></div>
+      <div><h3>The timer expires</h3><p>The game tick can remove an overdue order under the same lock.</p></div>
+      <div><h3>Only one action can finish the order</h3><p>The other action sees that the order is gone.</p></div>
+    </div>
+    <div class="aside-code"><p>This block runs while <code>orderMutex</code> is held.</p><figure class="source"><figcaption><strong>OrderBoard.tryCompleteOrder</strong><a href="../../server/src/undercooked/game/OrderBoard.java">server/src/undercooked/game/OrderBoard.java:114–121</a></figcaption><pre>if (matchedOrder != null) {
+<span class="key-line">    matchedOrder.markCompleted();</span>
+<span class="key-line">    activeOrders.remove(matchedOrder);</span>
+    emptySlots.V();
+
+    int points = dishRecipe.getBasePoints();
+<span class="key-line">    score += points;</span>
+    ordersCompleted++;</pre></figure></div>
+  </div>
+      <footer>11 / 19</footer>
+    </section>
+
+    <section class="slide" data-title="Workers wait for orders and plates" data-notes="14:25–15:45 · Explain a permit as permission to proceed. The producer needs space, while the dishwasher needs an item. Each waits before taking the lock protecting the associated state.">
+<h2>Workers wait for orders and plates</h2>
+  <div class="code-stack grow">
+    <p class="step"><b>1</b> The order generator waits for a free slot before it locks the board.</p>
+    <figure class="source"><figcaption><strong>OrderBoard.addOrderBlocking</strong><a href="../../server/src/undercooked/game/OrderBoard.java">server/src/undercooked/game/OrderBoard.java:53–56</a></figcaption><pre><span class="key-line">shiftSlots.PInterruptible();</span>
+Order order;
+try {
+<span class="key-line">    orderMutex.PInterruptible();</span></pre></figure>
+    <p class="step"><b>2</b> The dishwasher waits for a dirty plate before it starts washing.</p>
+    <figure class="source"><figcaption><strong>PlatePool.washOnePlateBlocking</strong><a href="../../server/src/undercooked/game/PlatePool.java">server/src/undercooked/game/PlatePool.java:64–68</a></figcaption><pre>CountingSemaphore shiftPlates = dirtyPlates;
+<span class="key-line">shiftPlates.PInterruptible();</span>
+try {
+    Thread.sleep(washDurationMs);
+<span class="key-line">    plateMutex.PInterruptible();</span></pre></figure>
+  </div>
+  <p class="under">Serving frees an order slot and signals the dishwasher. Neither worker waits for a permit while holding the corresponding mutex.</p>
+      <footer>12 / 19</footer>
+    </section>
+
+    <section class="slide" data-title="A slow socket does not stop the tick" data-notes="15:45–17:05 · Explain that normal gameplay takes shared room access plus resource locks. The tick takes exclusive room access during snapshot capture. The queue is bounded at 64 messages and drops new messages when full. The broadcaster obtains the recipients, releases room access, then sends.">
+<h2>A slow socket does not stop the tick</h2>
+  <div class="two grow">
+    <div class="feature-list">
+      <div><h3>Capture one coherent state</h3><p>The tick takes exclusive room access while it reads players, stations, orders, and plates.</p></div>
+      <div><h3>Put the update in a queue</h3><p>The queue holds up to 64 messages. If it fills, the tick skips the new message.</p></div>
+      <div><h3>Send on a separate thread</h3><p>The broadcaster numbers queued messages and writes to the sockets.</p></div>
+    </div>
+    <div class="aside-code"><p>Socket writes run after the recipient list has been copied.</p><figure class="source"><figcaption><strong>RoomBroadcasterThread.run</strong><a href="../../server/src/undercooked/game/RoomBroadcasterThread.java">server/src/undercooked/game/RoomBroadcasterThread.java:26–33</a></figcaption><pre><span class="key-line">MiniJson.Obj message = room.getBroadcastQueue().fetchInterruptible();</span>
+<span class="key-line">String jsonLine = message.put(&quot;seq&quot;, clock.tick()).toString();</span>
+List&lt;ClientConnection&gt; connections = room.snapshotConnections();
+for (ClientConnection conn : connections) {
+    if (conn.isOpen()) {
+<span class="key-line">        conn.sendLine(jsonLine);</span>
+    }
+}</pre></figure></div>
+  </div>
+      <footer>13 / 19</footer>
+    </section>
+
+    <section class="slide" data-title="How we set up a race" data-notes="17:05–18:20 · Explain why pressing buttons on two phones is useful for a demo but hard to repeat consistently. The test uses four threads and opens a shared gate only after all have arrived. They then compete for one stove item. Only then introduce the load levels.">
+<h2>How we set up a race</h2>
+<p class="lead">We put one cooked patty on a stove and give four chefs empty hands.</p>
+<div class="feature-list grow">
+  <div><h3>1. Set up the same kitchen state</h3><p>Start each round with one patty and no items in any chef’s hands.</p></div>
+  <div><h3>2. Release all four threads together</h3><p>Each thread waits at a shared gate. The last arrival opens it.</p></div>
+  <div><h3>3. Check what happened</h3><p>Count the chefs holding a patty after all four attempts finish. The stove should be empty.</p></div>
+</div>
+<p class="under"><a href="../../server/src/undercooked/tests/StationContentionTest.java"><code>server/src/undercooked/tests/StationContentionTest.java</code></a></p>
+      <footer>14 / 19</footer>
+    </section>
+
+    <section class="slide" data-title="How much load did we run?" data-notes="18:20–19:25 · These are workload sizes, not performance measurements. The kitchen races run against Java objects in one process. The loopback checks use actual sockets and the full game protocol on the same computer.">
+<h2>How much load did we run?</h2>
+<table class="workloads grow">
+  <thead><tr><th>Test</th><th>Workers or clients</th><th>Work done</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Stove pickup</th><td>4 chef threads</td><td>400 rounds with one patty</td></tr>
+    <tr><th scope="row">Order resolution</th><td>4 delivery threads, or 2 delivery threads and 1 expiry thread</td><td>300 delivery races and 200 races against expiry</td></tr>
+    <tr><th scope="row">Dishwasher</th><td>4 chef threads and one dishwasher</td><td>160 served dishes</td></tr>
+    <tr><th scope="row">Message queue</th><td>4 producers and 4 consumers</td><td>40,000 items through an 8-slot test queue</td></tr>
+    <tr><th scope="row">TCP rooms</th><td>8 local sockets across 2 rooms</td><td>Join, start, send commands, receive snapshots, disconnect</td></tr>
+  </tbody>
+</table>
+<p class="under">We ran the tests on OpenJDK 21 with <code>make -C server test</code>.</p>
+      <footer>15 / 19</footer>
+    </section>
+
+    <section class="slide" data-title="What the tests found" data-notes="19:25–20:50 · Connect each result to the checks from the setup. Seven test suites passed. A separate two-client TCP run reproduced the chopping handoff. These experiments check behavior under the stated workloads.">
+<h2>What the tests found</h2>
+<table class="results grow">
+  <thead><tr><th>Check</th><th>Observed result</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Stove pickup</th><td><strong>One pickup</strong> per round, with no duplicates in 400 rounds.</td></tr>
+    <tr><th scope="row">Order resolution</th><td><strong>One outcome</strong> per round, including races against expiry.</td></tr>
+    <tr><th scope="row">Dishwasher</th><td><strong>All four plates</strong> returned after 160 dishes.</td></tr>
+    <tr><th scope="row">Queue and sockets</th><td>No missing or duplicated queue items. Snapshot sequence numbers increased and all 8 connections closed cleanly.</td></tr>
+    <tr><th scope="row">Chopping handoff</th><td>Two clients held Chop. The board advanced <strong>50 ms per tick</strong>, and the waiting chef finished the tomato.</td></tr>
+  </tbody>
+</table>
+<p class="under">All seven automated test suites passed. The separate TCP handoff is recorded in <a href="../../CONCURRENCY.md"><code>CONCURRENCY.md</code></a>.</p>
+      <footer>16 / 19</footer>
+    </section>
+
+    <section class="slide" data-title="Reproduce the stove race" data-notes="20:50–22:20 · Run the automated command to reproduce 400 gated attempts. For a live comparison, start the server with logging, join two phones, drop a raw patty on the same stove and wait until it cooks. Both chefs need empty hands. IDs in the trace vary by session.">
+<h2>Reproduce the stove race</h2>
+  <pre class="terminal">make -C server jar
+java -jar server/dist/undercooked-server.jar --log-concurrency</pre>
+  <p>Connect two clients to one room. Cook one patty, then have both chefs face the stove and press Grab with empty hands.</p>
+  <div class="recorded">
+    <p>Recorded output from two local TCP clients</p>
+    <pre class="terminal">[BAKERY] [ClientHandler-p1] Slot 0 holds Player#0 and requests Station#14 (STOVE)
+[BAKERY] [ClientHandler-p1] Slot 0 picked up COOKED_PATTY from Station#14
+[BAKERY] [ClientHandler-p2] Slot 1 holds Player#1 and requests Station#14 (STOVE)</pre>
+  </div>
+  <p class="under">Both handlers request the station lock. Only one picks up the patty. Run <code>make -C server test</code> to repeat the test 400 times.</p>
+      <footer>17 / 19</footer>
+    </section>
+
+    <section class="slide dark" data-title="Reproduce the chopping handoff" data-notes="22:20–24:15 · Have two clients in the same room and stage a raw tomato on a free chopping board. Ask one chef to hold Chop first. Then the second holds Chop. The first lets go before the bar fills. Read the matching progress values on the release and claim lines.">
+<h2>Reproduce the chopping handoff</h2>
+  <ol class="steps">
+    <li>Put a raw tomato on a board. Both chefs face the board.</li>
+    <li>Chef 0 holds Chop. Chef 1 then holds Chop too.</li>
+    <li>Chef 0 releases Chop before the tomato is done. Chef 1 keeps holding.</li>
+  </ol>
+  <div class="recorded">
+    <p>Recorded output from two local TCP clients</p>
+    <pre class="terminal">[CHOP] [GameTick-FUYA] Slot 0 claimed Board#24 at 0 ms
+[CHOP] [ClientHandler-p1] Slot 0 released Board#24 at 650 ms
+[CHOP] [GameTick-FUYA] Slot 1 claimed Board#24 at 650 ms
+[CHOP] [GameTick-FUYA] Slot 1 finished CHOPPED_TOMATO on Board#24</pre>
+  </div>
+  <p class="under">The release and the next claim both show <strong>650 ms</strong>. The second chef continues from that point.</p>
+      <footer>18 / 19</footer>
+    </section>
+
+    <section class="slide dark" data-title="What we learned" data-notes="24:15–25:00 · Close by returning to the opening question. The stove has one winner because its state changes under one shared lock. Then name the scope of the measurements and invite questions.">
+<h2>What we learned</h2>
+<div class="feature-list grow">
+  <div><h3>Protect the whole change</h3><p>Pickup, chopping, and order completion each have a clear place where the state changes.</p></div>
+  <div><h3>Keep unrelated work moving</h3><p>Ordered locks keep transfers safe. A separate broadcaster leaves the tick free to run.</p></div>
+  <div><h3>Test one load at a time</h3><p>The tests cover local contention and two TCP rooms. Internet latency and larger deployments remain open questions.</p></div>
+</div>
+      <footer>19 / 19</footer>
+    </section>
+  </div>
+</main>
 
 <!-- Presenter Notes Drawer -->
 <div id="notes-drawer">
@@ -2436,7 +574,7 @@ Checking CMPE 436 hard constraints (zero java.util.concurrent.*)... OK: Zero jav
 <!-- Minimal Corner Controls -->
 <div id="hud-controls">
   <button id="btn-prev" title="Previous (←)">←</button>
-  <span id="hud-counter">1 / 15</span>
+
   <button id="btn-next" title="Next (→)">→</button>
   <button id="btn-notes" title="Speaker Notes (N)">Notes</button>
   <button id="btn-grid" title="Overview (G)">Grid</button>
@@ -2456,8 +594,6 @@ Checking CMPE 436 hard constraints (zero java.util.concurrent.*)... OK: Zero jav
   (function () {
     const slides = Array.from(document.querySelectorAll('.slide'));
     const deck = document.getElementById('deck');
-    const counter = document.getElementById('hud-counter');
-    const progress = document.getElementById('progress');
     const notesDrawer = document.getElementById('notes-drawer');
     const notesText = document.getElementById('notes-text');
     const overview = document.getElementById('overview');
@@ -2476,8 +612,6 @@ Checking CMPE 436 hard constraints (zero java.util.concurrent.*)... OK: Zero jav
     function show(idx, pushHash = true) {
       current = Math.max(0, Math.min(slides.length - 1, idx));
       slides.forEach((s, i) => s.classList.toggle('active', i === current));
-      counter.textContent = `${current + 1} / ${slides.length}`;
-      progress.style.width = `${((current + 1) / slides.length) * 100}%`;
       notesText.textContent = slides[current].dataset.notes || 'No notes for this slide.';
       if (pushHash) {
         history.replaceState(null, '', `#${current + 1}`);

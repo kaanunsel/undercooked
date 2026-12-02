@@ -1,13 +1,9 @@
 package undercooked.concurrency;
 
 /**
- * Producer-Consumer Bounded Buffer built strictly from custom CountingSemaphore +
- * BinarySemaphore following CMPE 436 lecture3-semaphore-monitor.pdf p.17-19 (Attempt 2).
- *
- * CRITICAL DEADLOCK-FREE ORDERING:
- *   deposit: emptySlots.P() BEFORE mutex.P()
- *   fetch:   filledSlots.P() BEFORE mutex.P()
- * Acquiring mutex first (Attempt 3, p.19) would deadlock when buffer is full or empty.
+ * This queue uses counting semaphores for space and items and a binary semaphore for the queue
+ * itself. A thread waits for space or an item before locking the queue, so its partner can
+ * still enter.
  */
 public class BoundedBuffer<T> {
 
@@ -18,8 +14,8 @@ public class BoundedBuffer<T> {
     private int count = 0;
 
     private final BinarySemaphore mutex = new BinarySemaphore(true);
-    private final CountingSemaphore emptySlots;  // isFull in slides: initially capacity
-    private final CountingSemaphore filledSlots; // isEmpty in slides: initially 0
+    private final CountingSemaphore emptySlots;
+    private final CountingSemaphore filledSlots;
 
     public BoundedBuffer(int capacity) {
         if (capacity <= 0) {
@@ -62,9 +58,7 @@ public class BoundedBuffer<T> {
         filledSlots.V();
     }
 
-    /**
-     * Non-blocking deposit: returns false immediately if buffer is full.
-     */
+    /** This method returns false if the queue is full. */
     public boolean tryDeposit(T item) {
         if (!emptySlots.tryP()) {
             return false;

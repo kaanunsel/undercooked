@@ -3,7 +3,7 @@ package undercooked.concurrency;
 import java.util.ArrayDeque;
 import java.util.function.BooleanSupplier;
 
-/** FIFO admission to a condition guarded by the caller's monitor. */
+/** This queue admits waiters in arrival order while the caller holds the monitor. */
 final class FairWaitQueue {
     private final ArrayDeque<Object> waiters = new ArrayDeque<>();
 

@@ -10,9 +10,8 @@ import java.nio.charset.StandardCharsets;
 import undercooked.game.Room;
 
 /**
- * Wraps a raw TCP client Socket (CMPE 436 lecture4-2.pdf).
- * Writes each complete JSON line in one call to the shared BufferedWriter.
- * Its internal lock keeps replies and room broadcasts from interleaving within a line.
+ * This class wraps a client socket. It writes each complete message in a single call so a reply
+ * and a room update cannot interleave within a line.
  */
 public class ClientConnection {
 
@@ -29,7 +28,7 @@ public class ClientConnection {
         this.playerId = playerId;
         this.playerName = "Chef-" + playerId;
         this.socket = socket;
-        this.socket.setTcpNoDelay(true); // Low-latency gameplay packets
+        this.socket.setTcpNoDelay(true);
         this.reader = new BufferedReader(
                 new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
         this.writer = new BufferedWriter(

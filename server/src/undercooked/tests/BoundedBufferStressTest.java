@@ -6,8 +6,8 @@ import undercooked.concurrency.CountingSemaphore;
 import undercooked.concurrency.ListQueue;
 
 /**
- * Multi-producer / multi-consumer stress tests for BoundedBuffer, CountingSemaphore,
- * and ListQueue (verifying zero lost items, zero duplicates, bounded capacity, zero deadlock).
+ * These tests check queue capacity and confirm that producers and consumers finish without
+ * losing or duplicating items.
  */
 public final class BoundedBufferStressTest {
 

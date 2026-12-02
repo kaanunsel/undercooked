@@ -1,6 +1,6 @@
 package undercooked.concurrency;
 
-/** Binary semaphore using the same FIFO monitor protocol with a single permit. */
+/** This semaphore gives one permit to waiting threads in arrival order. */
 public class BinarySemaphore {
     private final CountingSemaphore permit;
 

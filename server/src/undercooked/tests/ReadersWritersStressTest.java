@@ -2,15 +2,11 @@ package undercooked.tests;
 
 import undercooked.concurrency.ReadersWritersLock;
 
-/**
- * Stress test for FIFO ReadersWritersLock:
- * Verifies zero torn reads, zero read-write/write-write conflicts,
- * concurrent reader access, and completion of all test writers.
- */
+/** This test checks that readers see consistent values and that all writers finish. */
 public final class ReadersWritersStressTest {
 
     private static long fieldA = 0;
-    private static long fieldB = 7; // invariant: fieldB == fieldA * 2 + 7
+    private static long fieldB = 7; // Readers check that fieldB stays equal to twice fieldA plus seven.
     private static volatile boolean stopReaders = false;
     private static volatile boolean invariantViolated = false;
     private static volatile boolean conflictDetected = false;
@@ -72,7 +68,7 @@ public final class ReadersWritersStressTest {
                         }
                         long nextA = fieldA + 1;
                         fieldA = nextA;
-                        Thread.yield(); // widen window to catch any concurrent reader bug
+                        Thread.yield(); // Give other threads a chance to run between the writes.
                         fieldB = nextA * 2 + 7;
                         activeWritersInside--;
                     } finally {

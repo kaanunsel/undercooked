@@ -2,11 +2,7 @@ package undercooked.game;
 
 import java.util.Random;
 
-/**
- * Explicit Producer worker thread (Scenario C3).
- * Generates timed cooking orders into OrderBoard, genuinely blocking on
- * OrderBoard's CountingSemaphore(emptySlots) whenever 5/5 orders are active.
- */
+/** This worker adds timed orders. It waits for a free slot when five orders are active. */
 public class OrderGeneratorThread extends Thread {
 
     private static final long MIN_INTERVAL_MS = 11_000L;
@@ -28,7 +24,7 @@ public class OrderGeneratorThread extends Thread {
                     break;
                 }
 
-                // Spawn 2 quick starter orders so chefs have work immediately
+                // Add two starter orders so the chefs have work when the shift starts.
                 if (room.getStateMonitor().isPlaying()) {
                     room.getOrderBoard().addOrderBlocking(Recipe.SALAD, System.currentTimeMillis());
                     room.emitEvent("NEW_ORDER", null, Recipe.SALAD.name(), 0);
@@ -53,7 +49,7 @@ public class OrderGeneratorThread extends Thread {
                 if (room.getStateMonitor().isClosed()) {
                     break;
                 }
-                // Shift ended or reset; loop back and wait on RoomStateMonitor
+                // Wait for the next shift to start.
             }
         }
     }

@@ -11,7 +11,7 @@ interface JoystickProps {
 const OUTER_RADIUS = 56;
 const KNOB_RADIUS = 24;
 const MAX_DIST = OUTER_RADIUS - KNOB_RADIUS + 4;
-const SEND_INTERVAL_MS = 50; // 20 Hz
+const SEND_INTERVAL_MS = 50; // Limit movement updates to twenty per second.
 
 export const Joystick: React.FC<JoystickProps> = ({ onMove }) => {
   const knobX = useSharedValue(0);

@@ -125,7 +125,6 @@ export type ServerMessage =
       seq: number;
       timeLeftMs: number;
       score: number;
-      combo: number;
       cleanPlates: number;
       washingPlates: number;
       players: PlayerSnapshotDto[];

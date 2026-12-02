@@ -125,7 +125,6 @@ export const LobbyScreen: React.FC = () => {
       </View>
 
       <View style={styles.columns}>
-        {/* Create or Join by Code */}
         <View style={styles.panel}>
           <Text style={styles.panelTitle}>Create New Kitchen</Text>
           <View style={styles.durRow}>
@@ -166,7 +165,6 @@ export const LobbyScreen: React.FC = () => {
           {connectionError && <Text style={styles.error}>{connectionError}</Text>}
         </View>
 
-        {/* Open Rooms List */}
         <View style={styles.panel}>
           <Text style={styles.panelTitle}>Open Rooms ({openRooms.length})</Text>
           <FlatList

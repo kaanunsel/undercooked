@@ -1,8 +1,8 @@
 package undercooked.game;
 
 /**
- * Optional lightweight logger enabled via --log-concurrency for live classroom demos
- * so lock acquisitions, semaphore waits, and atomic transactions can be observed in real time.
+ * The --log-concurrency flag enables logs for lock requests, semaphore waits, and changes to
+ * shared state.
  */
 public final class ConcurrencyLogger {
 

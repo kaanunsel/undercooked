@@ -33,7 +33,7 @@ flowchart TB
                     PP["PlatePool (Cap=4)<br/>CountingSemaphore(dirtyPlates) +<br/>BinarySemaphore(plateMutex)"]
                     BQ["BroadcastQueue (Cap=64)<br/>BoundedBuffer (Semaphores)"]
 
-                    T_TICK["GameTickThread (20 Hz)<br/>Cook/Burn Timers + Expiry + Snapshot"]
+                    T_TICK["GameTickThread (20 Hz)<br/>Movement + Chop/Cook Timers + Expiry + Snapshot"]
                     T_ORD["OrderGeneratorThread<br/>Producer -> OrderBoard"]
                     T_WASH["DishwasherThread<br/>Consumer <- dirtyPlates (4s wash)"]
                     T_BC["RoomBroadcasterThread<br/>Consumer <- BroadcastQueue"]
@@ -203,7 +203,7 @@ sequenceDiagram
 
     Note over H1,OB: Atomic Transaction (Chef 0 wins)
     H1->>OB: Match Order #7 (!completed && !expired)
-    H1->>OB: Mark completed=true, remove #7, score += 70, combo++
+    H1->>OB: Mark completed=true, remove #7, score += 60
     H1->>OB: emptySlots.V()
     H1->>OB: orderMutex.V()
     H1->>PP: dirtyPlates.V() (send plate to dishwasher)
@@ -227,7 +227,7 @@ sequenceDiagram
 
 ## 5. Sequence Diagram 4 — 20 Hz Game Tick & Decoupled Broadcast Pipeline
 
-Shows how `GameTickThread` advances stove/order timers, captures a consistent world snapshot via `ReadersWritersLock`, and hands it off to `RoomBroadcasterThread` through `BoundedBuffer` so slow TCP sockets never block simulation.
+Shows how `GameTickThread` advances kitchen and order timers, captures a consistent world snapshot via `ReadersWritersLock`, and hands it off to `RoomBroadcasterThread` through `BoundedBuffer` so slow TCP sockets never block simulation.
 
 Room access is FIFO, with concurrent admission for adjacent readers. Snapshot capture uses exclusive room access. Shutdown interrupts the broadcaster's queued read, and shift reset retires the old order and plate semaphores to wake their waiters.
 
@@ -246,6 +246,8 @@ sequenceDiagram
 
     loop Every 50ms while Room == PLAYING
         TICK->>RWL: startRead()
+        TICK->>TICK: Apply movement under each player lock
+        TICK->>MAP: Advance each board once for its eligible owner (player lock then board lock)
         TICK->>MAP: Advance stove cook/burn timers (per-station BakeryLock, slot=4)
         TICK->>OB: Expire overdue orders and return permits under orderMutex
         TICK->>RWL: endRead()
@@ -263,4 +265,24 @@ sequenceDiagram
             BC->>SOCK: sendLine(snapshotJson) → write(full line) → flush()
         end
     end
+```
+
+## 6. Sequence Diagram 5 — Chopping Board Handoff
+
+Each board retains its owner and progress between ticks. A chef is eligible while holding `CHOP` and facing the board within reach. The tick gives the eligible owner priority. If the board is free, the first eligible chef in seat order claims it. Turning or moving away releases ownership during the next board update. A disconnect clears ownership under exclusive room access.
+
+```mermaid
+sequenceDiagram
+    participant A as Chef A handler
+    participant B as Chef B handler
+    participant T as GameTickThread
+    participant S as Chopping board
+
+    A->>A: CHOP(true) under player lock
+    T->>S: Player A lock → board lock, claim and add 50 ms
+    B->>B: CHOP(true) under player lock
+    T->>S: Advance A by 50 ms, then end this board's step
+    A->>S: CHOP(false), clear A under player A lock → board lock
+    T->>S: Player B lock → board lock, claim and add 50 ms to saved progress
+    T-->>S: At 2,000 ms, transform the ingredient and clear ownership
 ```

@@ -5,8 +5,8 @@ import undercooked.concurrency.CountingSemaphore;
 import undercooked.net.MiniJson;
 
 /**
- * Finite shared plate pool (TOTAL_PLATES = 4) coordinated via CountingSemaphore
- * event ordering between player serving threads and DishwasherThread (Scenario C5).
+ * The kitchen has four plates. Serving a dish signals the dishwasher through a counting
+ * semaphore.
  */
 public class PlatePool {
 
@@ -18,10 +18,7 @@ public class PlatePool {
     private int cleanPlates = TOTAL_PLATES;
     private int washingPlates = 0;
 
-    /**
-     * Non-blocking pickup called by ClientHandlerThread at PLATE_DISPENSER
-     * so a player's TCP thread never freezes when all 4 plates are out/washing.
-     */
+    /** This method returns immediately if no clean plate is available. */
     public boolean tryTakeCleanPlate() {
         plateMutex.P();
         try {
@@ -37,9 +34,7 @@ public class PlatePool {
         }
     }
 
-    /**
-     * Returns an unused clean plate back to the dispenser.
-     */
+    /** This method returns an unused plate to the dispenser. */
     public void returnCleanPlateImmediate() {
         plateMutex.P();
         try {
@@ -51,10 +46,7 @@ public class PlatePool {
         }
     }
 
-    /**
-     * Called when a plated dish is served at SERVING_WINDOW.
-     * Signals DishwasherThread via dirtyPlates.V() (Event Ordering, lecture3 p.12).
-     */
+    /** Serving a dish puts a plate in the wash queue and signals the dishwasher. */
     public void submitDirtyPlate() {
         plateMutex.P();
         try {
@@ -67,9 +59,7 @@ public class PlatePool {
         }
     }
 
-    /**
-     * Blocking consumer call executed ONLY by DishwasherThread (holding zero other locks).
-     */
+    /** The dishwasher calls this method without holding another lock. */
     public void washOnePlateBlocking(long washDurationMs) throws InterruptedException {
         CountingSemaphore shiftPlates = dirtyPlates;
         shiftPlates.PInterruptible();

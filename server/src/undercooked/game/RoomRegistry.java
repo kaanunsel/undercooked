@@ -10,9 +10,8 @@ import undercooked.net.ClientConnection;
 import undercooked.net.MiniJson;
 
 /**
- * Global server room directory protected by a custom BinarySemaphore (Scenario C10).
- * Strict Level 0 lock: never acquires Room/Station/Order locks while holding registryMutex
- * except creating/looking up Room references cleanly.
+ * The registry tracks rooms by code. Its semaphore protects the directory. The server releases
+ * it before taking room access.
  */
 public class RoomRegistry {
 
@@ -33,7 +32,7 @@ public class RoomRegistry {
             registryMutex.V();
         }
 
-        // Release Level 0 registryMutex BEFORE acquiring Level 1 Room lock!
+        // Release the directory lock before adding the player to the room.
         room.addPlayer(creator);
         return room;
     }

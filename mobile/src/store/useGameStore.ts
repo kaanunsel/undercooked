@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { tcpClient } from '../net/tcpClient';
+import { DEFAULT_SERVER_HOST, tcpClient } from '../net/tcpClient';
 import { playGameSound } from '../game/soundManager';
 import type {
   Facing,
@@ -29,7 +29,6 @@ export interface ToastNotice {
 }
 
 interface GameStore {
-  // Connection state
   serverHost: string;
   serverPort: number;
   playerName: string;
@@ -38,7 +37,6 @@ interface GameStore {
   connectionError: string | null;
   playerId: string | null;
 
-  // Room directory & lobby
   openRooms: RoomSummaryDto[];
   roomCode: string | null;
   hostId: string | null;
@@ -46,14 +44,12 @@ interface GameStore {
   durationSec: number;
   lobbyPlayers: LobbyPlayerDto[];
 
-  // Live kitchen state
   gridW: number;
   gridH: number;
   stations: StationStaticDto[];
   lastSeq: number;
   timeLeftMs: number;
   score: number;
-  combo: number;
   cleanPlates: number;
   washingPlates: number;
   players: PlayerSnapshotDto[];
@@ -61,10 +57,8 @@ interface GameStore {
   orders: OrderDto[];
   toast: ToastNotice | null;
 
-  // End of shift
   gameOver: GameOverData | null;
 
-  // Actions
   setServerConfig: (host: string, port: number, name: string) => void;
   connectToServer: () => void;
   disconnectFromServer: () => void;
@@ -142,7 +136,6 @@ export const useGameStore = create<GameStore>((set, get) => {
             lastSeq: msg.seq,
             timeLeftMs: msg.durationSec * 1000,
             score: 0,
-            combo: 0,
             cleanPlates: 4,
             washingPlates: 0,
             stationItems: [],
@@ -153,7 +146,7 @@ export const useGameStore = create<GameStore>((set, get) => {
           break;
 
         case 'STATE_SNAPSHOT': {
-          // Enforce monotonic Lamport clock ordering on client
+          // Ignore snapshots with an older sequence number.
           if (msg.seq < get().lastSeq) {
             return;
           }
@@ -161,7 +154,6 @@ export const useGameStore = create<GameStore>((set, get) => {
             lastSeq: msg.seq,
             timeLeftMs: msg.timeLeftMs,
             score: msg.score,
-            combo: msg.combo,
             cleanPlates: msg.cleanPlates,
             washingPlates: msg.washingPlates,
             players: msg.players,
@@ -236,7 +228,7 @@ export const useGameStore = create<GameStore>((set, get) => {
   }
 
   return {
-    serverHost: 'undercooked.socialeventmapper.com', // Cloudflare DNS -> GCP VM (editable for local dev)
+    serverHost: DEFAULT_SERVER_HOST,
     serverPort: 6789,
     playerName: 'Chef',
     connected: false,
@@ -257,7 +249,6 @@ export const useGameStore = create<GameStore>((set, get) => {
     lastSeq: 0,
     timeLeftMs: 180_000,
     score: 0,
-    combo: 0,
     cleanPlates: 4,
     washingPlates: 0,
     players: [],

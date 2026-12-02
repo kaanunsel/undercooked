@@ -6,8 +6,8 @@ import undercooked.concurrency.ResourceLocker;
 import undercooked.net.MiniJson;
 
 /**
- * A kitchen station tile. Ingredient crates and the trash bin affect only the
- * player's inventory and have no station lock (CMPE 436 Scenarios C2 and C6).
+ * A station represents a kitchen tile. Ingredient crates and the trash bin only change the
+ * player’s inventory, so they need no station lock.
  */
 public class Station implements ResourceLocker.LockableResource {
 
@@ -38,6 +38,8 @@ public class Station implements ResourceLocker.LockableResource {
 
     private Item item;
     private double chopProgressMs;
+    // The board lock guards this owner across ticks, alongside the item and progress.
+    private Player chopOwner;
     private double cookProgressMs;
 
     public Station(int resourceId, int tileX, int tileY, Type type, int maxThreadSlots) {
@@ -84,6 +86,7 @@ public class Station implements ResourceLocker.LockableResource {
     public void setItem(Item item) {
         this.item = item;
         this.chopProgressMs = 0.0;
+        this.chopOwner = null;
         this.cookProgressMs = 0.0;
     }
 
@@ -93,6 +96,24 @@ public class Station implements ResourceLocker.LockableResource {
 
     public void setChopProgressMs(double chopProgressMs) {
         this.chopProgressMs = chopProgressMs;
+    }
+
+    Player getChopOwner() {
+        return chopOwner;
+    }
+
+    void setChopOwner(Player player) {
+        chopOwner = player;
+    }
+
+    void releaseChop(Player player) {
+        if (chopOwner == player) {
+            chopOwner = null;
+            if (ConcurrencyLogger.isEnabled()) {
+                ConcurrencyLogger.log("CHOP", "Slot " + player.getSlot() + " released Board#"
+                        + resourceId + " at " + (long) chopProgressMs + " ms");
+            }
+        }
     }
 
     public double getCookProgressMs() {
@@ -127,9 +148,7 @@ public class Station implements ResourceLocker.LockableResource {
     }
 
     public void reset() {
-        this.item = null;
-        this.chopProgressMs = 0.0;
-        this.cookProgressMs = 0.0;
+        setItem(null);
     }
 
     public String toStaticJson() {

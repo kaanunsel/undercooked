@@ -55,6 +55,12 @@ All primitives live in `server/src/undercooked/concurrency/` and mirror Vijay Ga
   - Each stove, chopping board, and counter has its own **`BakeryLock(MAX_THREAD_SLOTS)`** (Lamport's Bakery Algorithm, `lecture2.pdf` p.31–33).
   - Why `BakeryLock` is ideal here: Every room has a small, strictly bounded thread count (`MAX_THREAD_SLOTS = 6`: player slots `0..3`, `GameTickThread = 4`, `DishwasherThread = 5`). Each thread has a fixed integer `threadSlotId` in `0..5`, directly solving Bakery's slide 38 caveat ("awkward for dynamic threads / large N").
   - `releaseCS(i)` clears the caller's ticket. Ticket assignment starts at `1` after all tickets are cleared. When a ticket reaches the largest digit value, its successor carries to another digit.
+- **Chopping ownership and handoff**:
+  - Each board stores a single `chopOwner` under its Bakery lock. After moving the chefs, `GameTickThread` processes each board once. The tick tries the current owner first. For a free board, the first eligible chef in seat order claims it.
+  - `Room.tryAdvanceChop()` takes the player lock and then the board lock. It checks the held `CHOP` input, the facing target, the board owner, and the ingredient before adding one 50 ms step. A finishing step transforms the ingredient, clears ownership and progress, credits the finishing chef, and emits `CHOP_DONE`.
+  - Releasing `CHOP` clears the chef's ownership under the player and board locks. The tick releases ownership if the chef no longer faces that board. Disconnect cleanup uses exclusive room access. The next eligible chef can keep holding `CHOP` and resume the same progress. Removing or replacing the ingredient clears ownership and resets progress.
+  - With `--log-concurrency`, `[CHOP]` logs show which slot claims or releases the board, progress in milliseconds, and which slot finishes the ingredient. `[BAKERY]` logs mark station lock requests and successful pickups.
+  - The Bakery lock is released after each critical section. The recorded owner persists across ticks while eligible. The tick advances a board at most once, even when ownership changes during that tick.
 - **Properties**:
   - With one active caller per slot, valid positive tickets, eventual scheduling, and finite critical sections, Bakery provides mutual exclusion, progress, and starvation freedom. Contenders are ordered by `(ticketNumber, threadSlotId)`.
 
@@ -93,14 +99,13 @@ All primitives live in `server/src/undercooked/concurrency/` and mirror Vijay Ga
       if found:
         order.completed = true
         remove order from activeOrders
-        update teamScore += base + speedBonus + comboBonus
-        combo++
+        teamScore += recipeBasePoints
         emptySlots.V()
       else:
         teamScore = max(0, teamScore - WRONG_DISH_PENALTY)
     mutex.V()
     ```
-  - `GameTickThread.expireOrders()` uses the **exact same** `OrderBoard.mutex` to check `now >= order.deadline && !order.completed`, set `order.expired = true`, remove it, deduct penalty, reset combo, and then call `emptySlots.V()`.
+  - `GameTickThread.expireOrders()` uses the **exact same** `OrderBoard.mutex` to check `now >= order.deadline && !order.completed`, set `order.expired = true`, remove it, deduct the penalty, and then call `emptySlots.V()`.
 - **Slide Ref**: `lecture3-semaphore-monitor.pdf` p.62–67 (Issue 1: Same Lock, Issue 2: Atomic Transactions).
 - **Properties**: An order transitions into **at most one** terminal state (`COMPLETED` or `EXPIRED`), never both, never twice.
 
@@ -130,7 +135,7 @@ All primitives live in `server/src/undercooked/concurrency/` and mirror Vijay Ga
     - Every lockable game object has a unique, immutable integer `resourceId`:
       - Player inventories: `0 .. 3`
       - Kitchen stations: `10 .. 49`
-    - Gameplay acquires the player lock before reading position, movement input and direction. If the resolved target needs a station lock, it acquires that lock while holding the lower-ID player lock. `ResourceLocker` releases each lock in `finally`.
+    - Gameplay guards position, movement input, and direction with the player lock. If both player and station state are needed, it acquires the lower-ID player lock first. The tick releases its initial board-only owner lookup before acquiring both locks for chopping. `ResourceLocker` releases each lock in `finally`.
   - Ingredient crates create fresh items and trash only discards or empties held items. These interactions use `ResourceLocker.withLock()` for the player alone, so two chefs can use the same crate or bin without a shared station lock.
 - **Slide Ref**: `lecture3-semaphore-monitor.pdf` p.31, 33; `lecture4-1-deadlock.pdf` p.9, 15.
 - **Proof**: Since every edge in the Wait-For / Resource Allocation Graph points strictly from lower `resourceId` to higher `resourceId`, no directed cycle can exist → **Deadlock is structurally impossible**.
@@ -227,6 +232,7 @@ All concurrency primitives, gameplay race conditions, and raw TCP networking are
 3. **`ReadersWritersStressTest`** (`server/src/undercooked/tests/ReadersWritersStressTest.java`) — **PASSED ✅**:
    - FIFO `ReadersWritersLock` (`6R/3W`, `24,000` writes) → concurrent readers, zero torn reads, and all test writers completed.
 4. **`DuplicateOrderRaceTest`** (`server/src/undercooked/tests/DuplicateOrderRaceTest.java`) — **PASSED ✅**:
+   - Three consecutive on-time burger deliveries, including one just before expiry, each award the fixed recipe points.
    - `4` chefs racing for `1` active `BURGER` order across `300` rounds → strictly `1` winner every round.
    - Simultaneous completion vs. expiry race across `200` rounds → strictly `1` outcome per round (zero double outcomes).
    - `OrderBoard` producer blocking → `OrderGenerator` genuinely blocked at `5/5` and unblocked on `emptySlots.V()`.
@@ -238,9 +244,12 @@ All concurrency primitives, gameplay race conditions, and raw TCP networking are
    - `8` concurrent raw TCP `Socket` clients across `2` rooms → lobby, start, concurrent `MOVE`/`INTERACT`/`CHOP`, monotonically ordered `STATE_SNAPSHOT`s, `0` leaked connections on disconnect.
    - In a separate OpenJDK 21 loopback check, `32` simultaneous TCP clients received distinct IDs from `p1` through `p32`.
    - A separate OpenJDK 21 loopback check had two threads call `sendLine()` on the same connection. All `4,000` JSON lines arrived intact and in per-sender order, including UTF-8 payloads larger than the writer buffer.
+   - A two-client TCP loopback check moved chefs by `MOVE`, picked up and dropped a tomato by `INTERACT`, and held `CHOP` on both clients. While both held, each snapshot added 2.5 percentage points of chopping progress. After the first chef released, the second received credit in `CHOP_DONE` and the board snapshot showed `CHOPPED_TOMATO`.
+   - A loopback run with `--log-concurrency` recorded two requests for the same stove and one successful pickup. On the chopping board, the release and takeover both reported 650 milliseconds of progress.
 
 7. **`ConcurrencyGuaranteesTest`** — targeted regressions on JDK 21:
    - **Mutual exclusion.** Seed the first held Bakery ticket at `Integer.MAX_VALUE`. The next ticket carries to a new digit and its owner enters only after release. A room test changes the interaction target under the player lock and checks that each TCP snapshot shows a transferred item exactly once.
+   - **Chopping handoff.** Two chefs hold `CHOP` at the same tomato. Check the 50 ms per-tick limit, progress retention when the owner releases, turns away, or disconnects, and a single completion credited to the finishing chef.
    - **Progress.** Shut down a real room while its broadcaster waits behind an exclusive writer. Verify termination while the writer still holds access. Interrupt a semaphore waiter, confirm a release can enter the monitor, and confirm an interruptible cancellation advances the queue. Reset with an old order producer blocked and a dishwashing operation in flight. The new shift retains its full order capacity and plate invariant.
    - **Starvation-freedom.** Queue waiters in a known order behind a held lock or empty resource. Verify admission order for both semaphores, `BoundedBuffer`, alternating readers and writers, `ListQueue` consumers, and the test-only `HWMutex`. Verify that `tryP()` and `tryDeposit()` cannot overtake registered waiters.
    - **Broadcast order.** On a real TCP connection, verify `GAME_START` precedes gameplay frames and that observed broadcast sequence numbers increase.

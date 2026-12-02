@@ -25,12 +25,12 @@ interface KitchenCanvasProps {
 
 const CHEF_COLORS = ['#E53935', '#1E88E5', '#43A047', '#F9A825'];
 
-const STATION_SHORT_LABEL: Partial<Record<StationType, string>> = {
+const STATION_LABEL: Partial<Record<StationType, string>> = {
   CRATE_BUN: 'BUN',
   CRATE_MEAT: 'MEAT',
-  CRATE_LETTUCE: 'LET',
-  CRATE_TOMATO: 'TOM',
-  CRATE_CHEESE: 'CHS',
+  CRATE_LETTUCE: 'LETTUCE',
+  CRATE_TOMATO: 'TOMATO',
+  CRATE_CHEESE: 'CHEESE',
   CHOPPING_BOARD: 'CHOP',
   STOVE: 'STOVE',
   PLATE_DISPENSER: 'PLATES',
@@ -284,7 +284,6 @@ export const KitchenCanvas: React.FC<KitchenCanvasProps> = ({
     <View style={styles.container}>
       <Canvas style={{ width, height }}>
         <Group transform={[{ translateX: offsetX }, { translateY: offsetY }]}>
-          {/* Checkerboard Kitchen Floor */}
           {Array.from({ length: gridH }).map((_, y) =>
             Array.from({ length: gridW }).map((__, x) => (
               <Rect
@@ -298,7 +297,6 @@ export const KitchenCanvas: React.FC<KitchenCanvasProps> = ({
             )),
           )}
 
-          {/* Stations */}
           {stations.map((st, idx) => {
             const px = st.x * tile;
             const py = st.y * tile;
@@ -342,7 +340,6 @@ export const KitchenCanvas: React.FC<KitchenCanvasProps> = ({
                   color={topColor}
                 />
 
-                {/* Counter top highlight */}
                 {st.type === 'COUNTER' && (
                   <RoundedRect
                     x={px + 5}
@@ -354,7 +351,6 @@ export const KitchenCanvas: React.FC<KitchenCanvasProps> = ({
                   />
                 )}
 
-                {/* Chopping Board + Knife */}
                 {st.type === 'CHOPPING_BOARD' && (
                   <Group>
                     <RoundedRect
@@ -367,14 +363,12 @@ export const KitchenCanvas: React.FC<KitchenCanvasProps> = ({
                     />
                     {!hasItem && (
                       <Group>
-                        {/* Knife blade */}
                         <Line
                           p1={vec(px + tile * 0.32, py + tile * 0.34)}
                           p2={vec(px + tile * 0.68, py + tile * 0.52)}
                           color="#CFD8DC"
                           strokeWidth={4}
                         />
-                        {/* Knife handle */}
                         <Line
                           p1={vec(px + tile * 0.64, py + tile * 0.5)}
                           p2={vec(px + tile * 0.78, py + tile * 0.57)}
@@ -386,7 +380,6 @@ export const KitchenCanvas: React.FC<KitchenCanvasProps> = ({
                   </Group>
                 )}
 
-                {/* Stove Burner + Grate + Knobs */}
                 {st.type === 'STOVE' && (
                   <Group>
                     <Circle cx={cx} cy={cy - tile * 0.05} r={tile * 0.28} color="#1C262B" />
@@ -407,7 +400,6 @@ export const KitchenCanvas: React.FC<KitchenCanvasProps> = ({
                   </Group>
                 )}
 
-                {/* Trash Bin with slatted lid */}
                 {st.type === 'TRASH_BIN' && (
                   <Group>
                     <RoundedRect
@@ -439,7 +431,6 @@ export const KitchenCanvas: React.FC<KitchenCanvasProps> = ({
                   </Group>
                 )}
 
-                {/* Serving Window Conveyor */}
                 {st.type === 'SERVING_WINDOW' && (
                   <Group>
                     <RoundedRect
@@ -461,7 +452,6 @@ export const KitchenCanvas: React.FC<KitchenCanvasProps> = ({
                   </Group>
                 )}
 
-                {/* Plate Dispenser */}
                 {st.type === 'PLATE_DISPENSER' &&
                   Array.from({ length: Math.min(4, cleanPlates) }).map((_, pIdx) => (
                     <Circle
@@ -473,7 +463,6 @@ export const KitchenCanvas: React.FC<KitchenCanvasProps> = ({
                     />
                   ))}
 
-                {/* Ingredient Crate Glyphs (shifted up slightly to leave room for label) */}
                 {st.type === 'CRATE_BUN' &&
                   renderIngredientGlyph('BUN', cx, cy - tile * 0.08, tile * 0.23, `crate-${idx}`)}
                 {st.type === 'CRATE_MEAT' &&
@@ -485,7 +474,6 @@ export const KitchenCanvas: React.FC<KitchenCanvasProps> = ({
                 {st.type === 'CRATE_CHEESE' &&
                   renderIngredientGlyph('RAW_CHEESE', cx, cy - tile * 0.08, tile * 0.23, `crate-${idx}`)}
 
-                {/* Highlight facing target tile */}
                 {isHighlighted && (
                   <RoundedRect
                     x={px + 2}
@@ -502,7 +490,6 @@ export const KitchenCanvas: React.FC<KitchenCanvasProps> = ({
             );
           })}
 
-          {/* Dynamic Items & Progress Bars on Stations */}
           {stationItems.map((si) => {
             const cx = si.x * tile + tile / 2;
             const cy = si.y * tile + tile / 2 - tile * 0.04;
@@ -557,7 +544,6 @@ export const KitchenCanvas: React.FC<KitchenCanvasProps> = ({
             );
           })}
 
-          {/* Chefs */}
           {players.map((p) => {
             const cx = p.x * tile;
             const cy = p.y * tile;
@@ -602,11 +588,10 @@ export const KitchenCanvas: React.FC<KitchenCanvasProps> = ({
         </Group>
       </Canvas>
 
-      {/* Crisp Station Micro-Labels Overlay */}
       <View pointerEvents="none" style={StyleSheet.absoluteFill}>
         {stations.map((st, idx) => {
-          const shortLabel = STATION_SHORT_LABEL[st.type];
-          if (!shortLabel) {
+          const label = STATION_LABEL[st.type];
+          if (!label) {
             return null;
           }
           const left = offsetX + st.x * tile;
@@ -616,14 +601,17 @@ export const KitchenCanvas: React.FC<KitchenCanvasProps> = ({
               key={`lbl-${st.id}-${st.x}-${st.y}-${idx}`}
               style={[styles.stationTagWrap, { left, top, width: tile }]}
             >
-              <Text style={styles.stationTagText} numberOfLines={1}>
-                {shortLabel}
+              <Text
+                style={[styles.stationTagText, { fontSize: Math.min(7.5, (tile - 4) / (label.length * 0.75)) }]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+              >
+                {label}
               </Text>
             </View>
           );
         })}
 
-        {/* Bold Unmistakable SERVE Window Banner spanning the 2 serving tiles */}
         {servingTiles.length > 0 && (
           <View
             style={[
@@ -638,12 +626,13 @@ export const KitchenCanvas: React.FC<KitchenCanvasProps> = ({
             ]}
           >
             <Text style={styles.serveArrows}>▶</Text>
-            <Text style={styles.serveWord}>SERVE</Text>
+            <Text style={styles.serveWord} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
+              SERVE
+            </Text>
             <Text style={styles.serveArrows}>▶</Text>
           </View>
         )}
 
-        {/* Chef Name Badges */}
         {players.map((p) => (
           <View
             key={`name-${p.id}`}
@@ -661,7 +650,6 @@ export const KitchenCanvas: React.FC<KitchenCanvasProps> = ({
           </View>
         ))}
 
-        {/* Contextual Floating Tooltip when facing a station */}
         {tooltip && targetedStation && (
           <View
             style={[
@@ -705,13 +693,12 @@ const styles = StyleSheet.create({
   stationTagText: {
     backgroundColor: 'rgba(18, 22, 28, 0.82)',
     color: '#FFFDE7',
-    fontSize: 7.5,
     fontWeight: '900',
-    paddingHorizontal: 3,
+    maxWidth: '100%',
+    paddingHorizontal: 2,
     paddingVertical: 0.5,
     borderRadius: 3,
     overflow: 'hidden',
-    letterSpacing: 0.3,
   },
   serveBanner: {
     position: 'absolute',
@@ -729,12 +716,14 @@ const styles = StyleSheet.create({
     fontWeight: '900',
   },
   serveWord: {
+    alignSelf: 'stretch',
+    textAlign: 'center',
     color: '#FFFFFF',
     fontSize: 8.5,
     fontWeight: '900',
-    letterSpacing: 0.6,
+    letterSpacing: 0.4,
     backgroundColor: 'rgba(22, 25, 32, 0.85)',
-    paddingHorizontal: 3,
+    paddingHorizontal: 2,
     paddingVertical: 1,
     borderRadius: 3,
     overflow: 'hidden',

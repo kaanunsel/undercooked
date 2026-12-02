@@ -1,6 +1,6 @@
 package undercooked.concurrency;
 
-/** Utility sleep and wait wrappers for the course primitives. */
+/** These wrappers preserve the interrupt flag when a wait or sleep is interrupted. */
 public final class Util {
     private Util() {
     }

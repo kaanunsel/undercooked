@@ -1,11 +1,8 @@
 package undercooked.concurrency;
 
 /**
- * Deadlock prevention utility implementing Strict Linear Resource Ordering
- * (CMPE 436 lecture3-semaphore-monitor.pdf p.31, 33; lecture4-1-deadlock.pdf p.9, 15).
- *
- * Any multi-resource transaction acquires locks strictly in ascending {@code resourceId}
- * order and releases them in reverse order, making Circular Wait structurally impossible.
+ * This helper takes locks in increasing resource ID order and releases them in reverse order.
+ * The order prevents two threads from forming a cycle of lock requests.
  */
 public final class ResourceLocker {
 

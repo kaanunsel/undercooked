@@ -1,16 +1,10 @@
 package undercooked.concurrency;
 
-/**
- * Mutual exclusion lock interface directly matching CMPE 436 lecture2.pdf p.16.
- */
+/** A lock gives one thread at a time access to a critical section. */
 public interface Lock {
-    /**
-     * Entry protocol: blocks or spins until process/thread {@code pid} may enter the critical section.
-     */
+    /** This method waits until the given thread slot can enter the critical section. */
     void requestCS(int pid);
 
-    /**
-     * Exit protocol: releases the critical section held by process/thread {@code pid}.
-     */
+    /** This method releases the lock held by the given thread slot. */
     void releaseCS(int pid);
 }

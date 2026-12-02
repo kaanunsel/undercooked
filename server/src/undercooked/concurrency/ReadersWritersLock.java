@@ -1,6 +1,6 @@
 package undercooked.concurrency;
 
-/** FIFO readers-writers monitor. Adjacent queued readers can share access. */
+/** This monitor admits requests in arrival order. Consecutive readers can share access. */
 public class ReadersWritersLock {
     private final FairWaitQueue waiters = new FairWaitQueue();
     private int activeReaders;

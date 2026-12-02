@@ -11,10 +11,8 @@ import undercooked.net.MiniJson;
 import undercooked.net.UndercookedServer;
 
 /**
- * End-to-end raw TCP ServerSocket / Socket integration test (Scenario C1 & lecture4-2.pdf).
- * Starts UndercookedServer on an ephemeral port, connects 8 real TCP Socket clients
- * across 2 multiplayer rooms, runs lobby -> start -> move/interact/chop -> snapshots,
- * verifies Lamport clock monotonicity, and asserts clean disconnect teardown.
+ * This test connects eight sockets across two rooms, sends game commands, and checks snapshot
+ * order and disconnect cleanup.
  */
 public final class TcpLoadTest {
 
@@ -88,7 +86,7 @@ public final class TcpLoadTest {
                 }
             }
 
-            // Wait briefly for disconnect cleanup on ClientHandlerThreads
+            // Give the handlers time to finish disconnect cleanup.
             long deadline = System.currentTimeMillis() + 3000;
             while (server.getActiveClientCount() > 0 && System.currentTimeMillis() < deadline) {
                 Thread.sleep(20);
@@ -117,7 +115,7 @@ public final class TcpLoadTest {
                 clients[i].readUntilType("WELCOME");
             }
 
-            // Host creates room
+            // The host creates the room.
             clients[0].send(new MiniJson.Obj()
                     .put("type", "CREATE_ROOM")
                     .put("durationSec", 90)
@@ -128,7 +126,7 @@ public final class TcpLoadTest {
                 throw new AssertionError("Invalid room code: " + roomCode);
             }
 
-            // Players 1..3 join room concurrently
+            // The other three players join at the same time.
             for (int i = 1; i < 4; i++) {
                 clients[i].send(new MiniJson.Obj()
                         .put("type", "JOIN_ROOM")
@@ -137,7 +135,7 @@ public final class TcpLoadTest {
                 clients[i].readUntilType("LOBBY_STATE");
             }
 
-            // All 4 players toggle READY
+            // Each player marks themselves ready.
             for (int i = 0; i < 4; i++) {
                 clients[i].send(new MiniJson.Obj()
                         .put("type", "SET_READY")
@@ -146,13 +144,13 @@ public final class TcpLoadTest {
             }
             Thread.sleep(80);
 
-            // Host starts game
+            // The host starts the shift.
             clients[0].send(new MiniJson.Obj().put("type", "START_GAME").toString());
             for (int i = 0; i < 4; i++) {
                 clients[i].readUntilType("GAME_START");
             }
 
-            // Send concurrent gameplay commands
+            // The clients send game commands at the same time.
             for (int i = 0; i < 4; i++) {
                 clients[i].send(new MiniJson.Obj()
                         .put("type", "MOVE")
@@ -164,7 +162,7 @@ public final class TcpLoadTest {
                 clients[i].send(new MiniJson.Obj().put("type", "CHOP").put("active", true).toString());
             }
 
-            // Verify every client receives >= 3 monotonically ordered STATE_SNAPSHOTs
+            // Check that each client receives at least three snapshots in increasing sequence order.
             for (int i = 0; i < 4; i++) {
                 long prevSeq = 0;
                 for (int s = 0; s < 3; s++) {

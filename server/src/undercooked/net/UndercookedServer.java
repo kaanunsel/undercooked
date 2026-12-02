@@ -9,17 +9,13 @@ import java.util.List;
 import undercooked.concurrency.BinarySemaphore;
 import undercooked.game.RoomRegistry;
 
-/**
- * Plain Java Multithreaded Raw TCP Server directly following CMPE 436 lecture4-2.pdf.
- * Listens on a java.net.ServerSocket and explicitly spawns a new ClientHandlerThread
- * for every accepted TCP client socket (no thread pools, no frameworks).
- */
+/** This server listens for TCP connections and starts a handler thread for each accepted socket. */
 public class UndercookedServer {
 
     private final int requestedPort;
     private final RoomRegistry roomRegistry = new RoomRegistry();
 
-    // Only the accept loop assigns IDs, before starting each handler.
+    // The accept loop assigns each player a unique identifier before starting the handler.
     private int nextClientId = 1;
 
     private final BinarySemaphore clientsMutex = new BinarySemaphore(true);
@@ -61,12 +57,11 @@ public class UndercookedServer {
                     clientsMutex.V();
                 }
 
-                // Explicit thread-per-client connection (CMPE 436 requirement)
                 ClientHandlerThread handler = new ClientHandlerThread(conn, this);
                 handler.start();
             } catch (SocketException se) {
                 if (!running) {
-                    break; // Clean shutdown via stop()
+                    break; // The server is shutting down.
                 }
                 System.err.println("Accept socket error: " + se.getMessage());
             } catch (IOException ioe) {

@@ -76,7 +76,7 @@ export function startBackgroundMusic(): void {
       }
     });
   } catch {
-    // Ignore if audio session unavailable
+    // The app can keep running without audio.
   }
 }
 

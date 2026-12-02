@@ -1,11 +1,8 @@
 package undercooked.concurrency;
 
 /**
- * Peterson's 2-thread mutual exclusion algorithm (CMPE 436 lecture2.pdf p.21).
- * Satisfies Mutual Exclusion, Progress, and Starvation-Freedom for pid in {0, 1}.
- *
- * Uses volatile per-slot wrappers (plain Java language keyword only)
- * to guarantee sequential consistency under the Java Memory Model on multi-core CPUs.
+ * Peterson’s algorithm provides mutual exclusion for two thread slots. Volatile fields publish
+ * each slot’s intent and whose turn it is.
  */
 public class PetersonLock implements Lock {
 

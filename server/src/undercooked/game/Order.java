@@ -2,9 +2,7 @@ package undercooked.game;
 
 import undercooked.net.MiniJson;
 
-/**
- * Timed customer cooking order managed by OrderBoard.
- */
+/** An order tracks a recipe and the time by which it must be served. */
 public class Order {
 
     private final int orderId;

@@ -5,9 +5,8 @@ import java.util.Map;
 import undercooked.game.Room;
 
 /**
- * Explicit java.lang.Thread spawned for every accepted TCP client socket
- * (CMPE 436 lecture4-2.pdf; Scenario C1).
- * Reads newline-delimited JSON commands and dispatches them into Room / RoomRegistry.
+ * Each connection gets one handler thread. It reads one command at a time and sends room
+ * commands to the current room.
  */
 public class ClientHandlerThread extends Thread {
 
@@ -23,7 +22,6 @@ public class ClientHandlerThread extends Thread {
     @Override
     public void run() {
         try {
-            // Send immediate WELCOME upon TCP connection
             conn.sendLine(new MiniJson.Obj()
                     .put("type", "WELCOME")
                     .put("playerId", conn.getPlayerId())
@@ -39,7 +37,7 @@ public class ClientHandlerThread extends Thread {
                 handleMessage(line);
             }
         } catch (IOException ignored) {
-            // Client disconnected or socket closed
+            // The connection ended. The cleanup below removes the player.
         } finally {
             server.getRoomRegistry().leaveRoom(conn);
             conn.close();

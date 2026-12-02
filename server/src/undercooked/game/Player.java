@@ -7,16 +7,15 @@ import undercooked.net.ClientConnection;
 import undercooked.net.MiniJson;
 
 /**
- * Represents a connected chef inside a kitchen room.
- * Implements LockableResource with resourceId = slot (0..3), strictly less than
- * Station resourceIds (10..49) to enforce deadlock-free lock ordering (Scenario C6).
+ * A player stores a chef’s position and inventory. Each player has a lower resource ID than any
+ * station, so code can always lock the player first.
  */
 public class Player implements ResourceLocker.LockableResource {
 
     public static final double MOVE_SPEED_TILES_PER_SEC = 4.6;
 
     private final String playerId;
-    private final int slot; // 0..3 (also used as BakeryLock pid & resourceId)
+    private final int slot; // The slot also identifies the player lock and resource.
     private final String name;
     private final ClientConnection connection;
     private final BakeryLock lock;
@@ -31,7 +30,6 @@ public class Player implements ResourceLocker.LockableResource {
 
     private Item heldItem;
 
-    // Shift stats
     private int ordersServed = 0;
     private int itemsChopped = 0;
     private int pattiesCooked = 0;

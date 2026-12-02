@@ -5,18 +5,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/**
- * Minimal zero-dependency JSON parser and serializer in plain Java.
- * Keeps the backend 100% framework-free per CMPE 436 constraints.
- */
+/** This class reads and writes JSON with the Java standard library. */
 public final class MiniJson {
 
     private MiniJson() {
     }
-
-    // =========================================================================
-    // Serialization helpers
-    // =========================================================================
 
     public static String escape(String s) {
         if (s == null) {
@@ -71,7 +64,7 @@ public final class MiniJson {
 
         public Obj put(String key, double val) {
             sep(key);
-            // Round to 3 decimal places to keep 20Hz packets compact
+            // Round to three decimal places to keep snapshots small.
             long scaled = Math.round(val * 1000.0);
             if (scaled % 1000 == 0) {
                 sb.append(scaled / 1000);
@@ -136,10 +129,6 @@ public final class MiniJson {
         }
     }
 
-    // =========================================================================
-    // Typed map readers
-    // =========================================================================
-
     public static String getString(Map<String, Object> map, String key, String defaultVal) {
         Object v = map.get(key);
         return (v instanceof String s) ? s : defaultVal;
@@ -168,10 +157,6 @@ public final class MiniJson {
         }
         return defaultVal;
     }
-
-    // =========================================================================
-    // Recursive-descent JSON parser
-    // =========================================================================
 
     @SuppressWarnings("unchecked")
     public static Map<String, Object> parseObject(String json) {
