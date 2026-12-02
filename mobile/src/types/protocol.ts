@@ -50,6 +50,7 @@ export interface LobbyPlayerDto {
   slot: number;
   name: string;
   ready: boolean;
+  online?: boolean;
 }
 
 export interface StationStaticDto {
@@ -76,6 +77,9 @@ export interface PlayerSnapshotDto {
   x: number;
   y: number;
   facing: Facing;
+  facingDeg?: number;
+  online?: boolean;
+  pingMs?: number | null;
   chopping: boolean;
   heldItem: ItemDto | null;
 }
@@ -99,6 +103,40 @@ export interface PlayerStatsDto {
   pattiesCooked: number;
 }
 
+export interface SnapshotDto {
+  hostId?: string;
+  timeLeftMs: number;
+  score: number;
+  cleanPlates: number;
+  washingPlates: number;
+  players: PlayerSnapshotDto[];
+  stationItems: StationItemDto[];
+  orders: OrderDto[];
+}
+
+export interface ShiftResultDto {
+  score: number;
+  stars: number;
+  ordersCompleted: number;
+  ordersExpired: number;
+  playerStats: PlayerStatsDto[];
+}
+
+export interface ConcurrencyEventDto {
+  type: 'CONCURRENCY_EVENT';
+  seq: number;
+  event: 'CHOP_CONTENTION' | 'CHOP_HANDOFF' | 'STATION_LOCK_WAIT' | 'PLATE_POOL_EMPTY' | 'ORDER_TRANSACTION';
+  actorId: string;
+  actorName: string;
+  peerId?: string;
+  station: StationType;
+  stationId: number;
+  tileX: number;
+  tileY: number;
+  atMs: number;
+  detail: string;
+}
+
 export type ServerMessage =
   | { type: 'WELCOME'; playerId: string; name?: string; serverVersion: string }
   | { type: 'ROOM_LIST'; rooms: RoomSummaryDto[] }
@@ -120,17 +158,22 @@ export type ServerMessage =
       durationSec: number;
       stations: StationStaticDto[];
     }
-  | {
-      type: 'STATE_SNAPSHOT';
+  | ({ type: 'STATE_SNAPSHOT'; seq: number } & SnapshotDto)
+  | { type: 'ROOM_SESSION'; roomCode: string; playerId: string; token: string }
+  | ({
+      type: 'ROOM_SYNC';
       seq: number;
-      timeLeftMs: number;
-      score: number;
-      cleanPlates: number;
-      washingPlates: number;
-      players: PlayerSnapshotDto[];
-      stationItems: StationItemDto[];
-      orders: OrderDto[];
-    }
+      roomCode: string;
+      playerId: string;
+      hostId: string;
+      durationSec: number;
+      players: LobbyPlayerDto[];
+    } & (
+      | { state: 'WAITING' }
+      | { state: 'PLAYING'; gridW: number; gridH: number; stations: StationStaticDto[]; snapshot: SnapshotDto }
+      | { state: 'FINISHED'; result: ShiftResultDto }
+    ))
+  | ConcurrencyEventDto
   | {
       type: 'GAME_EVENT';
       seq: number;
@@ -139,17 +182,9 @@ export type ServerMessage =
       detail: string;
       pointsDelta: number;
     }
-  | {
-      type: 'GAME_OVER';
-      seq: number;
-      score: number;
-      stars: number;
-      ordersCompleted: number;
-      ordersExpired: number;
-      playerStats: PlayerStatsDto[];
-    }
+  | ({ type: 'GAME_OVER'; seq: number } & ShiftResultDto)
   | { type: 'LEFT_ROOM' }
-  | { type: 'PONG'; t: number }
+  | { type: 'PONG'; t: number; id?: number }
   | { type: 'ERROR'; code: string; message: string };
 
 export type ClientMessage =
@@ -160,8 +195,10 @@ export type ClientMessage =
   | { type: 'SET_READY'; ready: boolean }
   | { type: 'START_GAME' }
   | { type: 'RETURN_LOBBY' }
-  | { type: 'MOVE'; dx: number; dy: number; facing?: Facing }
+  | { type: 'MOVE'; dx: number; dy: number; facingDeg?: number }
   | { type: 'INTERACT' }
   | { type: 'CHOP'; active: boolean }
   | { type: 'LEAVE_ROOM' }
-  | { type: 'PING' };
+  | { type: 'SUSPEND_ROOM' }
+  | { type: 'RESUME_ROOM'; roomCode: string; token: string }
+  | { type: 'PING'; id: number; rttMs?: number };

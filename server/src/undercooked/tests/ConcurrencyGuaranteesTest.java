@@ -38,6 +38,8 @@ final class ConcurrencyGuaranteesTest {
         System.out.println("  [PASS] Mutual exclusion: Bakery ticket carry, locked targeting, coherent room snapshots");
         testChoppingBoardHandoff();
         System.out.println("  [PASS] Chopping board: one advance per tick, handoff and progress retention");
+        testRoomResumeAndExpiry();
+        System.out.println("  [PASS] Room lifetime: reconnect preserves seat and inventory, expiry waits for no sockets");
 
         testRoomShutdownDuringReadWait();
         testInterruptedSemaphoreWaits();
@@ -89,8 +91,9 @@ final class ConcurrencyGuaranteesTest {
             peer.setSoTimeout((int) TIMEOUT_MS);
             ManualRoom room = new ManualRoom();
             try {
-                Player player = room.addPlayer(new ClientConnection("p1", accepted));
-                require(room.startGame("p1") == null, "Could not start test shift");
+                ClientConnection conn = new ClientConnection("p1", accepted);
+                Player player = room.addPlayer(conn);
+                require(room.startGame(conn) == null, "Could not start test shift");
                 int testSlot = Room.DISHWASHER_THREAD_SLOT;
                 BakeryLock playerLock = (BakeryLock) player.getLock();
                 playerLock.requestCS(testSlot);
@@ -98,7 +101,7 @@ final class ConcurrencyGuaranteesTest {
                 try {
                     player.setPosition(4.5, 5.5);
                     player.setFacing("N");
-                    pickup = new CheckedThread(() -> room.handleInteract("p1"));
+                    pickup = new CheckedThread(() -> room.handleInteract(conn));
                     Object[] slots = (Object[]) field(playerLock, "number");
                     Field value = slots[0].getClass().getDeclaredField("value");
                     value.setAccessible(true);
@@ -127,7 +130,7 @@ final class ConcurrencyGuaranteesTest {
                     require(counter.getType() == Station.Type.COUNTER, "Invalid test counter");
                     CheckedThread transfer = new CheckedThread(() -> {
                         for (int i = 0; i < 200; i++) {
-                            room.handleInteract("p1");
+                            room.handleInteract(conn);
                             Thread.sleep(1);
                         }
                     });
@@ -152,46 +155,54 @@ final class ConcurrencyGuaranteesTest {
              Socket accepted0 = listener.accept();
              Socket peer1 = new Socket("127.0.0.1", listener.getLocalPort());
              Socket accepted1 = listener.accept()) {
+            peer0.setSoTimeout((int) TIMEOUT_MS);
+            BufferedReader in = new BufferedReader(new InputStreamReader(peer0.getInputStream(), StandardCharsets.UTF_8));
             ManualRoom room = new ManualRoom();
             try {
-                Player chef0 = room.addPlayer(new ClientConnection("p0", accepted0));
-                Player chef1 = room.addPlayer(new ClientConnection("p1", accepted1));
-                room.setPlayerReady("p0", true);
-                room.setPlayerReady("p1", true);
-                require(room.startGame("p0") == null, "Could not start chopping test shift");
+                ClientConnection conn0 = new ClientConnection("p0", accepted0);
+                Player chef0 = room.addPlayer(conn0);
+                ClientConnection conn1 = new ClientConnection("p1", accepted1);
+                Player chef1 = room.addPlayer(conn1);
+                room.setPlayerReady(conn0, true);
+                room.setPlayerReady(conn1, true);
+                require(room.startGame(conn0) == null, "Could not start chopping test shift");
                 Station board = room.getMap().getStationAt(0, 2);
 
                 chef1.setPosition(8.5, 1.5);
-                room.handleMove("p1", 0, 0, "N");
-                room.handleInteract("p1");
+                room.handleMove(conn1, 0, 0, 270);
+                room.handleInteract(conn1);
                 chef0.setPosition(1.5, 2.5);
                 chef1.setPosition(1.5, 2.5);
-                room.handleMove("p0", 0, 0, "W");
-                room.handleMove("p1", 0, 0, "W");
-                room.handleInteract("p1");
+                room.handleMove(conn0, 0, 0, 180);
+                room.handleMove(conn1, 0, 0, 180);
+                room.handleInteract(conn1);
                 require(board.getItem() != null && board.getItem().getType() == Item.Type.RAW_TOMATO,
                         "Test chef did not drop a raw tomato");
 
-                room.handleChop("p1", true);
+                room.handleChop(conn1, true);
                 room.tick();
-                room.handleChop("p0", true);
+                room.handleChop(conn0, true);
                 room.tick();
                 require(board.getChopProgressMs() == 100, "A second chef accelerated the active board");
                 require(field(board, "chopOwner") == chef1, "A lower seat displaced the active chef");
+                Map<String, Object> event = MiniJson.parseObject(readBroadcast(in, "CONCURRENCY_EVENT", new long[]{0}));
+                require("CHOP_CONTENTION".equals(event.get("event"))
+                                && "p0".equals(event.get("actorId")) && "p1".equals(event.get("peerId")),
+                        "Contention did not identify the blocked chef and board owner");
 
-                room.handleChop("p1", false);
+                room.handleChop(conn1, false);
                 room.tick();
                 require(board.getChopProgressMs() == 150, "Holding chef did not take over after release");
                 require(field(board, "chopOwner") == chef0, "Release did not transfer ownership");
-                room.handleChop("p1", true);
-                room.handleMove("p0", 0, 0, "E");
+                room.handleChop(conn1, true);
+                room.handleMove(conn0, 0, 0, 0);
                 room.tick();
                 require(board.getChopProgressMs() == 200, "Holding chef did not take over when owner turned away");
 
-                room.handleMove("p0", 0, 0, "W");
+                room.handleMove(conn0, 0, 0, 180);
                 room.tick();
                 require(board.getChopProgressMs() == 250, "Returning chef accelerated an occupied board");
-                room.removePlayer("p1");
+                room.detachPlayer(conn1, true);
                 room.tick();
                 require(board.getChopProgressMs() == 300, "Holding chef did not take over after disconnect");
 
@@ -202,6 +213,47 @@ final class ConcurrencyGuaranteesTest {
                                 && chef0.getItemsChopped() == 1 && chef1.getItemsChopped() == 0
                                 && field(board, "chopOwner") == null,
                         "Chop completion was not credited once to the finishing chef");
+            } finally {
+                room.shutdown();
+            }
+        }
+    }
+
+    private static void testRoomResumeAndExpiry() throws Exception {
+        try (ServerSocket listener = new ServerSocket(0);
+             Socket first = new Socket("127.0.0.1", listener.getLocalPort());
+             Socket acceptedFirst = listener.accept();
+             Socket replacement = new Socket("127.0.0.1", listener.getLocalPort());
+             Socket acceptedReplacement = listener.accept()) {
+            replacement.setSoTimeout((int) TIMEOUT_MS);
+            ClientConnection oldConn = new ClientConnection("original", acceptedFirst);
+            ClientConnection newConn = new ClientConnection("replacement", acceptedReplacement);
+            ManualRoom room = new ManualRoom();
+            try {
+                Player chef = room.addPlayer(oldConn);
+                require(room.startGame(oldConn) == null, "Could not start resume test");
+                room.handleMove(oldConn, 0, 0, 248.5);
+                chef.setHeldItem(Item.of(Item.Type.BUN));
+                room.suspendPlayer(oldConn);
+                String token = (String) field(chef, "resumeToken");
+
+                require(room.resumePlayer(newConn, token) == null, "Replacement socket could not resume");
+                room.detachPlayer(oldConn, true);
+                BufferedReader in = new BufferedReader(new InputStreamReader(replacement.getInputStream(), StandardCharsets.UTF_8));
+                long[] sequence = {0};
+                String sync = readBroadcast(in, "ROOM_SYNC", sequence);
+                require(sync.contains("\"playerId\":\"original\"") && sync.contains("\"type\":\"BUN\"")
+                                && sync.contains("\"facingDeg\":248.5") && "N".equals(chef.getFacing()),
+                        "Resume lost the original chef, held item, or continuous facing angle");
+                require(chef.getConnection() == newConn && !oldConn.isOpen(),
+                        "The previous socket still owns the seat");
+
+                long end = System.currentTimeMillis() + 90_000L;
+                room.tickAt(end);
+                readBroadcast(in, "GAME_OVER", sequence);
+                require(!room.closeIfExpired(end), "An expired room closed with an active socket");
+                room.detachPlayer(newConn, true);
+                require(room.closeIfExpired(end), "An expired room with no sockets stayed open");
             } finally {
                 room.shutdown();
             }
@@ -247,7 +299,7 @@ final class ConcurrencyGuaranteesTest {
         Thread broadcaster = (Thread) field(room, "broadcasterThread");
         lock.startWrite();
         try {
-            require(room.getBroadcastQueue().tryDeposit(new MiniJson.Obj().put("type", "TEST")),
+            require(room.getBroadcastQueue().tryDeposit(new Room.Broadcast(new MiniJson.Obj().put("type", "TEST"), null, 0)),
                     "Could not wake broadcaster");
             await(() -> broadcaster.getState() == Thread.State.WAITING
                     && inMethod(broadcaster, "startReadInterruptibly"), "broadcaster read wait");
@@ -483,7 +535,11 @@ final class ConcurrencyGuaranteesTest {
         }
 
         void tick() {
-            super.stepSimulation(50, System.currentTimeMillis());
+            tickAt(System.currentTimeMillis());
+        }
+
+        void tickAt(long nowMs) {
+            super.stepSimulation(50, nowMs);
         }
     }
 

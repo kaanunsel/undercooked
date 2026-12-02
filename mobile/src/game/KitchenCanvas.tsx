@@ -2,7 +2,6 @@ import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Canvas, Circle, Group, Line, Rect, RoundedRect, vec } from '@shopify/react-native-skia';
 import type {
-  Facing,
   ItemDto,
   ItemType,
   PlayerSnapshotDto,
@@ -10,6 +9,7 @@ import type {
   StationStaticDto,
   StationType,
 } from '../types/protocol';
+import { facingRadians } from './facing';
 
 interface KitchenCanvasProps {
   width: number;
@@ -21,9 +21,10 @@ interface KitchenCanvasProps {
   players: PlayerSnapshotDto[];
   localPlayerId: string | null;
   cleanPlates: number;
+  highlight: { tx: number; ty: number } | null;
 }
 
-const CHEF_COLORS = ['#E53935', '#1E88E5', '#43A047', '#F9A825'];
+export const CHEF_COLORS = ['#E53935', '#1E88E5', '#43A047', '#F9A825'];
 
 const STATION_LABEL: Partial<Record<StationType, string>> = {
   CRATE_BUN: 'BUN',
@@ -36,79 +37,6 @@ const STATION_LABEL: Partial<Record<StationType, string>> = {
   PLATE_DISPENSER: 'PLATES',
   TRASH_BIN: 'TRASH',
 };
-
-function getFacingTile(x: number, y: number, facing: Facing): { tx: number; ty: number } {
-  const reach = 0.85;
-  let targetX = x;
-  let targetY = y;
-  if (facing === 'N') targetY -= reach;
-  else if (facing === 'S') targetY += reach;
-  else if (facing === 'E') targetX += reach;
-  else if (facing === 'W') targetX -= reach;
-  return { tx: Math.floor(targetX), ty: Math.floor(targetY) };
-}
-
-function getContextualTooltip(
-  station: StationStaticDto,
-  stationItem: StationItemDto | undefined,
-  held: ItemDto | null,
-  cleanPlates: number,
-): { title: string; hint: string; accent: string } {
-  switch (station.type) {
-    case 'CRATE_BUN':
-      return { title: 'Bun Crate', hint: 'Tap GRAB for Burger Bun', accent: '#FFB74D' };
-    case 'CRATE_MEAT':
-      return { title: 'Meat Crate', hint: 'Tap GRAB for Raw Patty', accent: '#EF9A9A' };
-    case 'CRATE_LETTUCE':
-      return { title: 'Lettuce Crate', hint: 'Tap GRAB for Lettuce', accent: '#81C784' };
-    case 'CRATE_TOMATO':
-      return { title: 'Tomato Crate', hint: 'Tap GRAB for Tomato', accent: '#E57373' };
-    case 'CRATE_CHEESE':
-      return { title: 'Cheese Crate', hint: 'Tap GRAB for Cheese', accent: '#FFF176' };
-    case 'CHOPPING_BOARD':
-      if (stationItem) {
-        const isRaw =
-          stationItem.item.type === 'RAW_LETTUCE' ||
-          stationItem.item.type === 'RAW_TOMATO' ||
-          stationItem.item.type === 'RAW_CHEESE';
-        return {
-          title: 'Chopping Board',
-          hint: isRaw ? 'Hold CHOP (2s) to slice!' : 'Ready! Tap GRAB to pick up',
-          accent: '#4DD0E1',
-        };
-      }
-      return { title: 'Chopping Board', hint: 'Drop veggie/cheese, then hold CHOP', accent: '#4DD0E1' };
-    case 'STOVE':
-      if (stationItem?.item.type === 'COOKED_PATTY') {
-        return { title: 'Stove • COOKED!', hint: 'Tap GRAB before it burns!', accent: '#69F0AE' };
-      }
-      if (stationItem?.item.type === 'BURNT_PATTY') {
-        return { title: 'Stove • BURNT', hint: 'Grab & dump in Trash Bin', accent: '#FF5252' };
-      }
-      if (stationItem?.item.type === 'RAW_PATTY') {
-        return { title: 'Stove • Cooking...', hint: 'Wait until bar turns green', accent: '#FFAB40' };
-      }
-      return { title: 'Stove', hint: 'Drop Raw Patty here to cook (4s)', accent: '#FF8A65' };
-    case 'PLATE_DISPENSER':
-      return {
-        title: `Clean Plates (${cleanPlates}/4)`,
-        hint: cleanPlates > 0 ? 'Tap GRAB to take / plate food' : 'Wait for dishwasher (4s)',
-        accent: '#E0F7FA',
-      };
-    case 'SERVING_WINDOW':
-      if (held?.type === 'PLATE' && held.recipe) {
-        return { title: 'SERVING WINDOW ▶', hint: 'Tap GRAB to SERVE dish now!', accent: '#69F0AE' };
-      }
-      return { title: 'SERVING WINDOW ▶', hint: 'Bring plated recipe here to score!', accent: '#FFD54F' };
-    case 'TRASH_BIN':
-      return { title: 'Trash Bin', hint: 'Tap GRAB to discard mistakes', accent: '#B0BEC5' };
-    default:
-      if (stationItem && held) {
-        return { title: 'Prep Counter', hint: 'Tap GRAB to plate / combine', accent: '#FFCC80' };
-      }
-      return { title: 'Prep Counter', hint: 'Tap GRAB to drop or pick up', accent: '#FFCC80' };
-  }
-}
 
 function renderIngredientGlyph(type: ItemType, cx: number, cy: number, r: number, keyPrefix: string) {
   switch (type) {
@@ -245,6 +173,7 @@ export const KitchenCanvas: React.FC<KitchenCanvasProps> = ({
   players,
   localPlayerId,
   cleanPlates,
+  highlight,
 }) => {
   if (width <= 0 || height <= 0) {
     return <View style={styles.container} />;
@@ -257,26 +186,12 @@ export const KitchenCanvas: React.FC<KitchenCanvasProps> = ({
   const offsetY = Math.floor((height - mapH) / 2);
 
   const localPlayer = players.find((p) => p.id === localPlayerId);
-  const highlight = localPlayer
-    ? getFacingTile(localPlayer.x, localPlayer.y, localPlayer.facing)
-    : null;
   const holdingReadyDish = Boolean(localPlayer?.heldItem?.type === 'PLATE' && localPlayer.heldItem.recipe);
 
   const itemByCoord = new Map<string, StationItemDto>();
   for (const si of stationItems) {
     itemByCoord.set(`${si.x},${si.y}`, si);
   }
-
-  const targetedStation = highlight
-    ? stations.find((s) => s.x === highlight.tx && s.y === highlight.ty && s.type !== 'WALL')
-    : undefined;
-  const targetedItem = targetedStation
-    ? itemByCoord.get(`${targetedStation.x},${targetedStation.y}`)
-    : undefined;
-
-  const tooltip = targetedStation
-    ? getContextualTooltip(targetedStation, targetedItem, localPlayer?.heldItem ?? null, cleanPlates)
-    : null;
 
   const servingTiles = stations.filter((s) => s.type === 'SERVING_WINDOW');
 
@@ -545,17 +460,17 @@ export const KitchenCanvas: React.FC<KitchenCanvasProps> = ({
           })}
 
           {players.map((p) => {
+            if (p.online === false) {
+              return null;
+            }
             const cx = p.x * tile;
             const cy = p.y * tile;
             const chefColor = CHEF_COLORS[p.slot % CHEF_COLORS.length];
             const isLocal = p.id === localPlayerId;
 
-            let fdx = 0;
-            let fdy = 0;
-            if (p.facing === 'N') fdy = -1;
-            else if (p.facing === 'S') fdy = 1;
-            else if (p.facing === 'E') fdx = 1;
-            else if (p.facing === 'W') fdx = -1;
+            const angle = facingRadians(p.facing, p.facingDeg);
+            const fdx = Math.cos(angle);
+            const fdy = Math.sin(angle);
 
             const holdX = cx + fdx * tile * 0.4;
             const holdY = cy + fdy * tile * 0.4;
@@ -633,7 +548,7 @@ export const KitchenCanvas: React.FC<KitchenCanvasProps> = ({
           </View>
         )}
 
-        {players.map((p) => (
+        {players.filter((p) => p.online !== false).map((p) => (
           <View
             key={`name-${p.id}`}
             style={[
@@ -650,29 +565,6 @@ export const KitchenCanvas: React.FC<KitchenCanvasProps> = ({
           </View>
         ))}
 
-        {tooltip && targetedStation && (
-          <View
-            style={[
-              styles.tooltipCard,
-              {
-                borderLeftColor: tooltip.accent,
-                left: Math.max(
-                  12,
-                  Math.min(width - 210, offsetX + targetedStation.x * tile - 75),
-                ),
-                top: Math.max(
-                  6,
-                  targetedStation.y === 0
-                    ? offsetY + tile + 6
-                    : offsetY + targetedStation.y * tile - 42,
-                ),
-              },
-            ]}
-          >
-            <Text style={[styles.tooltipTitle, { color: tooltip.accent }]}>{tooltip.title}</Text>
-            <Text style={styles.tooltipHint}>{tooltip.hint}</Text>
-          </View>
-        )}
       </View>
     </View>
   );
@@ -742,27 +634,5 @@ const styles = StyleSheet.create({
     paddingVertical: 1,
     borderRadius: 4,
     overflow: 'hidden',
-  },
-  tooltipCard: {
-    position: 'absolute',
-    width: 196,
-    backgroundColor: 'rgba(18, 22, 28, 0.94)',
-    borderRadius: 8,
-    borderLeftWidth: 3.5,
-    paddingHorizontal: 8,
-    paddingVertical: 5,
-    shadowColor: '#000',
-    shadowOpacity: 0.35,
-    shadowRadius: 4,
-  },
-  tooltipTitle: {
-    fontSize: 10,
-    fontWeight: '900',
-  },
-  tooltipHint: {
-    color: '#ECEFF1',
-    fontSize: 9.5,
-    fontWeight: '600',
-    marginTop: 1,
   },
 });

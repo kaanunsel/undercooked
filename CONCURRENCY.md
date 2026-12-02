@@ -42,7 +42,8 @@ All primitives live in `server/src/undercooked/concurrency/` and mirror Vijay Ga
     1. `GameTickThread` (20 Hz simulation: stove cooking/burning timers, order countdowns, movement integration).
     2. `OrderGeneratorThread` (Producer: generates timed customer orders).
     3. `DishwasherThread` (Resource recycler: washes dirty plates and returns clean plates).
-    4. `RoomBroadcasterThread` (Consumer: drains `BroadcastQueue` and writes serialized frames to all clients in the room).
+    4. `RoomBroadcasterThread` (Consumer: drains `BroadcastQueue` and writes serialized frames to room sockets that are receiving updates).
+  - One server-wide `RoomReaper` thread checks the directory once per second for rooms eligible to close.
 - **Slide Ref**: `lecture4-2.pdf` p.33–50, `lecture2.pdf` p.4–9.
 - **Properties**: Responsive concurrent I/O; clean thread lifecycle termination via `volatile boolean running` + `interrupt()` + `join()`.
 
@@ -60,6 +61,7 @@ All primitives live in `server/src/undercooked/concurrency/` and mirror Vijay Ga
   - `Room.tryAdvanceChop()` takes the player lock and then the board lock. It checks the held `CHOP` input, the facing target, the board owner, and the ingredient before adding one 50 ms step. A finishing step transforms the ingredient, clears ownership and progress, credits the finishing chef, and emits `CHOP_DONE`.
   - Releasing `CHOP` clears the chef's ownership under the player and board locks. The tick releases ownership if the chef no longer faces that board. Disconnect cleanup uses exclusive room access. The next eligible chef can keep holding `CHOP` and resume the same progress. Removing or replacing the ingredient clears ownership and resets progress.
   - With `--log-concurrency`, `[CHOP]` logs show which slot claims or releases the board, progress in milliseconds, and which slot finishes the ingredient. `[BAKERY]` logs mark station lock requests and successful pickups.
+  - `requestCSAndGetBlocker()` records the first slot whose ticket made the caller wait. The room publishes `STATION_LOCK_WAIT` after releasing the station lock. The tick publishes `CHOP_CONTENTION` once per blocked chef and owner while they face the same board and hold `CHOP`, and publishes `CHOP_HANDOFF` when ownership resumes saved progress. The same event stream reports exhausted plate permits and the outcome of atomic serving.
   - The Bakery lock is released after each critical section. The recorded owner persists across ticks while eligible. The tick advances a board at most once, even when ownership changes during that tick.
 - **Properties**:
   - With one active caller per slot, valid positive tickets, eventual scheduling, and finite critical sections, Bakery provides mutual exclusion, progress, and starvation freedom. Contenders are ordered by `(ticketNumber, threadSlotId)`.
@@ -146,10 +148,11 @@ All primitives live in `server/src/undercooked/concurrency/` and mirror Vijay Ga
 - **Gameplay Trigger**: Up to 4 `ClientHandlerThread`s + `GameTickThread` + `OrderGeneratorThread` + `DishwasherThread` all generate outbound messages (state snapshots, chop sound triggers, order alerts, score popups) that must be sent over TCP sockets to every player in the room.
 - **Hazard**: Writing to slow mobile TCP sockets inside a station or order critical section can stall game simulation. Splitting a JSON message and its newline across writes lets another sender insert text between them.
 - **CMPE 436 Solution**:
-  - Each room owns a `BoundedBuffer<MiniJson.Obj> broadcastQueue` (capacity `64`) built with our custom `CountingSemaphore` (`emptySlots`, `filledSlots`) + `BinarySemaphore` (`mutex`), strictly using Attempt 2 ordering (`lecture3` p.18).
+  - Each room owns a `BoundedBuffer<Room.Broadcast> broadcastQueue` (capacity `64`) built with our custom `CountingSemaphore` (`emptySlots`, `filledSlots`) + `BinarySemaphore` (`mutex`), strictly using Attempt 2 ordering (`lecture3` p.18).
   - Producers enqueue with `tryDeposit()`. A full queue drops the message. Socket I/O stays on the broadcaster or on the direct-reply path outside gameplay locks.
   - After dequeue, the sole broadcaster assigns `seq` and writes the JSON line to each connected client. Accepted broadcasts are numbered in FIFO delivery order. Direct replies use `ClientConnection.sendLine()` too.
-  - Each connection shares one `BufferedWriter`. OpenJDK 21 holds the writer's internal lock for the entire `write(jsonLine + "\n")` call, so concurrent senders preserve complete JSON lines. The following `flush()` locks separately and can drain multiple complete lines in write order.
+  - A targeted `ROOM_SYNC` uses the same queue and sequence as normal frames. The room reserves a position under exclusive access and captures the authoritative state there. A full queue returns `SYNC_BUSY` so the client can retry. The broadcaster skips paused sockets until the matching sync is dequeued. A generation counter prevents an earlier sync from undoing a later suspend.
+  - Each connection synchronizes the complete write and flush on its `BufferedWriter`. Direct replies and broadcast frames share that monitor. TCP ping samples use probe IDs and the client's round-trip elapsed time, which the server publishes alongside player state.
 - **Slide Ref**: `lecture3-semaphore-monitor.pdf` p.14–20, 61.
 
 ---
@@ -180,7 +183,9 @@ All primitives live in `server/src/undercooked/concurrency/` and mirror Vijay Ga
 - **Gameplay Trigger**: Multiple `ClientHandlerThread`s simultaneously execute `CREATE_ROOM`, `LIST_ROOMS`, `JOIN_ROOM`, or disconnect cleanup.
 - **Hazard**: Two players racing to take seat #4 of a room can both pass `players.size() < 4`, overflowing the room; creating duplicate room codes concurrently.
 - **CMPE 436 Solution**:
-  - `RoomRegistry` guards its `HashMap<String, Room>` with a custom **`BinarySemaphore registryMutex = new BinarySemaphore(true)`** (always released in `finally`).
+  - `RoomRegistry` guards its `LinkedHashMap<String, Room>` with a custom **`BinarySemaphore registryMutex = new BinarySemaphore(true)`** (always released in `finally`).
+  - A transport failure reserves the chef’s seat and inventory. Suspend and disconnect clear movement and release chopping ownership under room write access. A replacement socket claims the same seat with its resume token under that same lock. Commands and cleanup check socket identity while holding room access so the previous handler cannot reuse the slot after replacement.
+  - The reaper snapshots the registry and releases its semaphore before checking rooms. A room transitions to `CLOSED` under its write lock only after the shift ends and no seat has a live socket. An empty waiting lobby uses its selected shift length as a grace period. The registry then removes the same room instance and shuts down the workers outside the registry lock.
 
 ---
 
@@ -207,7 +212,7 @@ Level 5: BroadcastQueue.mutex (BinarySemaphore)
 - `OrderBoard.emptySlots.P()` is called **only** by `OrderGeneratorThread` when holding **zero** other locks.
 - `PlatePool.dirtyPlates.P()` is called **only** by `DishwasherThread` when holding **zero** other locks.
 - `BroadcastQueue.filledSlots.P()` is called **only** by `RoomBroadcasterThread` when holding **zero** other locks.
-- Socket writes run outside the gameplay lock hierarchy. `ClientConnection` uses the JDK writer's internal synchronization for each complete line.
+- Socket writes run outside the gameplay lock hierarchy. `ClientConnection` uses the writer monitor to serialize each complete line and its flush.
 - Player handlers use non-waiting capacity checks for game resources. They can still wait for lock acquisition and socket writes.
 
 The hierarchy rules out circular wait among ordered acquisitions. Interruptible waits remove cancelled entries. Uninterruptible waits remember interrupts and restore the flag after admission, so a waiter releases the monitor while its condition is false.
@@ -245,11 +250,13 @@ All concurrency primitives, gameplay race conditions, and raw TCP networking are
    - In a separate OpenJDK 21 loopback check, `32` simultaneous TCP clients received distinct IDs from `p1` through `p32`.
    - A separate OpenJDK 21 loopback check had two threads call `sendLine()` on the same connection. All `4,000` JSON lines arrived intact and in per-sender order, including UTF-8 payloads larger than the writer buffer.
    - A two-client TCP loopback check moved chefs by `MOVE`, picked up and dropped a tomato by `INTERACT`, and held `CHOP` on both clients. While both held, each snapshot added 2.5 percentage points of chopping progress. After the first chef released, the second received credit in `CHOP_DONE` and the board snapshot showed `CHOPPED_TOMATO`.
+   - An iPhone SE simulator and a second loopback client held CHOP on the same board. The warning identified the owner and waiter, and the detail stayed open after the warning expired. Backgrounding the app with an interrupted socket resumed the same room through a new TCP connection.
    - A loopback run with `--log-concurrency` recorded two requests for the same stove and one successful pickup. On the chopping board, the release and takeover both reported 650 milliseconds of progress.
 
 7. **`ConcurrencyGuaranteesTest`** — targeted regressions on JDK 21:
    - **Mutual exclusion.** Seed the first held Bakery ticket at `Integer.MAX_VALUE`. The next ticket carries to a new digit and its owner enters only after release. A room test changes the interaction target under the player lock and checks that each TCP snapshot shows a transferred item exactly once.
    - **Chopping handoff.** Two chefs hold `CHOP` at the same tomato. Check the 50 ms per-tick limit, progress retention when the owner releases, turns away, or disconnects, and a single completion credited to the finishing chef.
+   - **Room lifetime.** Suspend a chef with an item and a non-cardinal facing angle, resume from a second TCP socket, and run late cleanup from the old connection. Confirm the same player ID and inventory, a sequenced sync, and cleanup only after the shift expires and the replacement disconnects.
    - **Progress.** Shut down a real room while its broadcaster waits behind an exclusive writer. Verify termination while the writer still holds access. Interrupt a semaphore waiter, confirm a release can enter the monitor, and confirm an interruptible cancellation advances the queue. Reset with an old order producer blocked and a dishwashing operation in flight. The new shift retains its full order capacity and plate invariant.
    - **Starvation-freedom.** Queue waiters in a known order behind a held lock or empty resource. Verify admission order for both semaphores, `BoundedBuffer`, alternating readers and writers, `ListQueue` consumers, and the test-only `HWMutex`. Verify that `tryP()` and `tryDeposit()` cannot overtake registered waiters.
    - **Broadcast order.** On a real TCP connection, verify `GAME_START` precedes gameplay frames and that observed broadcast sequence numbers increase.

@@ -12,6 +12,8 @@ export const ActionButtons: React.FC<ActionButtonsProps> = ({ onInteract, onChop
   return (
     <View style={styles.container}>
       <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Chop"
         onPressIn={() => {
           setChopping(true);
           onChopChange(true);
@@ -27,6 +29,8 @@ export const ActionButtons: React.FC<ActionButtonsProps> = ({ onInteract, onChop
       </Pressable>
 
       <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Grab, drop, or serve"
         onPressIn={onInteract}
         style={({ pressed }) => [
           styles.btn,

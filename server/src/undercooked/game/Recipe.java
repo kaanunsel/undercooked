@@ -9,21 +9,21 @@ public enum Recipe {
     SALAD(
             "Garden Salad",
             40,
-            45_000L,
+            67_500L,
             Item.Type.CHOPPED_LETTUCE,
             Item.Type.CHOPPED_TOMATO
     ),
     BURGER(
             "Plain Burger",
             60,
-            55_000L,
+            82_500L,
             Item.Type.BUN,
             Item.Type.COOKED_PATTY
     ),
     CHEESEBURGER(
             "Cheeseburger",
             80,
-            65_000L,
+            97_500L,
             Item.Type.BUN,
             Item.Type.COOKED_PATTY,
             Item.Type.SLICED_CHEESE
@@ -31,7 +31,7 @@ public enum Recipe {
     DELUXE_BURGER(
             "Deluxe Burger",
             110,
-            75_000L,
+            112_500L,
             Item.Type.BUN,
             Item.Type.COOKED_PATTY,
             Item.Type.CHOPPED_LETTUCE,

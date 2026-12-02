@@ -36,7 +36,8 @@ export const LobbyScreen: React.FC = () => {
   if (roomCode) {
     const isHost = playerId === hostId;
     const me = lobbyPlayers.find((p) => p.id === playerId);
-    const allReady = lobbyPlayers.length <= 1 || lobbyPlayers.every((p) => p.ready);
+    const onlinePlayers = lobbyPlayers.filter((p) => p.online !== false);
+    const allReady = onlinePlayers.length <= 1 || onlinePlayers.every((p) => p.ready);
 
     return (
       <View style={styles.root}>
@@ -71,7 +72,7 @@ export const LobbyScreen: React.FC = () => {
                       {p.id === hostId ? ' ★' : ''}
                     </Text>
                     <Text style={[styles.readyTag, p.ready ? styles.readyYes : styles.readyNo]}>
-                      {p.ready ? 'READY' : 'NOT READY'}
+                      {p.online === false ? 'OFFLINE' : p.ready ? 'READY' : 'NOT READY'}
                     </Text>
                   </>
                 ) : (
@@ -98,7 +99,7 @@ export const LobbyScreen: React.FC = () => {
               onPress={startGame}
             >
               <Text style={styles.actionText}>
-                {lobbyPlayers.length === 1 ? 'START SOLO SHIFT' : 'START CO-OP SHIFT'}
+                {onlinePlayers.length === 1 ? 'START SOLO SHIFT' : 'START CO-OP SHIFT'}
               </Text>
             </Pressable>
           )}
@@ -144,7 +145,7 @@ export const LobbyScreen: React.FC = () => {
             <Text style={styles.primaryBtnText}>CREATE ROOM</Text>
           </Pressable>
 
-          <Text style={[styles.panelTitle, { marginTop: 14 }]}>Join by Code</Text>
+          <Text style={[styles.panelTitle, styles.joinTitle]}>Join by Code</Text>
           <View style={styles.joinRow}>
             <TextInput
               style={styles.codeInput}
@@ -253,6 +254,9 @@ const styles = StyleSheet.create({
     padding: 14,
     borderWidth: 1,
     borderColor: '#303846',
+  },
+  joinTitle: {
+    marginTop: 14,
   },
   panelTitle: {
     color: '#FFFFFF',

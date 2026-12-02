@@ -1,5 +1,6 @@
 package undercooked.game;
 
+import java.util.UUID;
 import undercooked.concurrency.BakeryLock;
 import undercooked.concurrency.Lock;
 import undercooked.concurrency.ResourceLocker;
@@ -17,16 +18,19 @@ public class Player implements ResourceLocker.LockableResource {
     private final String playerId;
     private final int slot; // The slot also identifies the player lock and resource.
     private final String name;
-    private final ClientConnection connection;
+    private final String resumeToken = UUID.randomUUID().toString();
+    private ClientConnection connection;
+    private long disconnectedAtMs;
     private final BakeryLock lock;
 
     private volatile boolean ready = false;
     private double x;
     private double y;
-    private String facing = "S";
+    private double facingDeg = 90.0;
     private volatile double inputDx = 0.0;
     private volatile double inputDy = 0.0;
     private volatile boolean chopping = false;
+    private Player chopBlocker;
 
     private Item heldItem;
 
@@ -68,6 +72,23 @@ public class Player implements ResourceLocker.LockableResource {
         return connection;
     }
 
+    String getResumeToken() {
+        return resumeToken;
+    }
+
+    void setConnection(ClientConnection connection, long nowMs) {
+        this.connection = connection;
+        disconnectedAtMs = connection == null ? nowMs : 0;
+    }
+
+    boolean isOnline() {
+        return connection != null && connection.isOpen();
+    }
+
+    boolean reservationExpired(long nowMs, long reservationMs) {
+        return connection == null && nowMs - disconnectedAtMs >= reservationMs;
+    }
+
     public boolean isReady() {
         return ready;
     }
@@ -90,12 +111,34 @@ public class Player implements ResourceLocker.LockableResource {
     }
 
     public String getFacing() {
-        return facing;
+        return switch ((int) Math.floor((facingDeg + 45.0) / 90.0) % 4) {
+            case 0 -> "E";
+            case 1 -> "S";
+            case 2 -> "W";
+            default -> "N";
+        };
+    }
+
+    public static double cardinalAngle(String facing) {
+        return switch (facing) {
+            case "E" -> 0.0;
+            case "S" -> 90.0;
+            case "W" -> 180.0;
+            case "N" -> 270.0;
+            default -> Double.NaN;
+        };
     }
 
     public void setFacing(String facing) {
-        if ("N".equals(facing) || "S".equals(facing) || "E".equals(facing) || "W".equals(facing)) {
-            this.facing = facing;
+        setFacingAngle(cardinalAngle(facing));
+    }
+
+    private void setFacingAngle(double degrees) {
+        if (Double.isFinite(degrees)) {
+            facingDeg = degrees % 360.0;
+            if (facingDeg < 0) {
+                facingDeg += 360.0;
+            }
         }
     }
 
@@ -107,7 +150,9 @@ public class Player implements ResourceLocker.LockableResource {
         return inputDy;
     }
 
-    public void setMoveInput(double dx, double dy, String facing) {
+    public void setMoveInput(double dx, double dy, double degrees) {
+        dx = Double.isFinite(dx) ? dx : 0.0;
+        dy = Double.isFinite(dy) ? dy : 0.0;
         double mag = Math.hypot(dx, dy);
         if (mag > 1.0) {
             dx /= mag;
@@ -115,15 +160,25 @@ public class Player implements ResourceLocker.LockableResource {
         }
         this.inputDx = dx;
         this.inputDy = dy;
-        if (facing != null && !facing.isEmpty()) {
-            setFacing(facing);
+        if (Double.isFinite(degrees)) {
+            setFacingAngle(degrees);
         } else if (mag > 0.15) {
-            if (Math.abs(dx) > Math.abs(dy)) {
-                this.facing = dx > 0 ? "E" : "W";
-            } else {
-                this.facing = dy > 0 ? "S" : "N";
-            }
+            setFacingAngle(Math.toDegrees(Math.atan2(dy, dx)));
         }
+    }
+
+    void clearControls() {
+        inputDx = 0;
+        inputDy = 0;
+        setChopping(false);
+    }
+
+    boolean reportChopWait(Player blocker) {
+        if (chopBlocker == blocker) {
+            return false;
+        }
+        chopBlocker = blocker;
+        return true;
     }
 
     public boolean isChopping() {
@@ -132,6 +187,9 @@ public class Player implements ResourceLocker.LockableResource {
 
     public void setChopping(boolean chopping) {
         this.chopping = chopping;
+        if (!chopping) {
+            chopBlocker = null;
+        }
     }
 
     public Item getHeldItem() {
@@ -169,10 +227,8 @@ public class Player implements ResourceLocker.LockableResource {
     public void resetForNewShift(double spawnX, double spawnY) {
         this.x = spawnX;
         this.y = spawnY;
-        this.facing = "S";
-        this.inputDx = 0.0;
-        this.inputDy = 0.0;
-        this.chopping = false;
+        this.facingDeg = 90.0;
+        clearControls();
         this.heldItem = null;
         this.ordersServed = 0;
         this.itemsChopped = 0;
@@ -185,17 +241,23 @@ public class Player implements ResourceLocker.LockableResource {
                 .put("slot", slot)
                 .put("name", name)
                 .put("ready", ready)
+                .put("online", isOnline())
                 .toString();
     }
 
     public String toSnapshotJson() {
+        boolean online = isOnline();
+        int pingMs = online ? connection.getPingMs() : -1;
         MiniJson.Obj obj = new MiniJson.Obj()
                 .put("id", playerId)
                 .put("slot", slot)
                 .put("name", name)
                 .put("x", x)
                 .put("y", y)
-                .put("facing", facing)
+                .put("facing", getFacing())
+                .put("facingDeg", facingDeg)
+                .put("online", online)
+                .putRaw("pingMs", pingMs < 0 ? null : Integer.toString(pingMs))
                 .put("chopping", chopping);
         if (heldItem != null) {
             obj.putRaw("heldItem", heldItem.toJson());

@@ -23,6 +23,7 @@ public class UndercookedServer {
 
     private ServerSocket welcomeSocket;
     private volatile boolean running = false;
+    private volatile Thread roomReaper;
 
     public UndercookedServer(int port) {
         this.requestedPort = port;
@@ -41,6 +42,8 @@ public class UndercookedServer {
             bind();
         }
         running = true;
+        roomReaper = new Thread(this::reapRooms, "RoomReaper");
+        roomReaper.start();
         System.out.println("Undercooked TCP Server listening on port " + getBoundPort()
                 + " (plain Java ServerSocket, zero frameworks)");
 
@@ -72,8 +75,22 @@ public class UndercookedServer {
         }
     }
 
+    private void reapRooms() {
+        try {
+            while (running) {
+                Thread.sleep(1000L);
+                roomRegistry.reapExpiredRooms(System.currentTimeMillis());
+            }
+        } catch (InterruptedException ignored) {
+            // Server shutdown stops the reaper and then closes the registry.
+        }
+    }
+
     public void stop() {
         running = false;
+        if (roomReaper != null) {
+            roomReaper.interrupt();
+        }
         if (welcomeSocket != null && !welcomeSocket.isClosed()) {
             try {
                 welcomeSocket.close();

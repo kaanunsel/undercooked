@@ -1,41 +1,38 @@
-import React, { useRef } from 'react';
+import React, { memo, useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { runOnJS, useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
-import type { Facing } from '../types/protocol';
 
 interface JoystickProps {
-  onMove: (dx: number, dy: number, facing?: Facing) => void;
+  onMove: (dx: number, dy: number, facingDeg?: number) => void;
 }
 
 const OUTER_RADIUS = 56;
 const KNOB_RADIUS = 24;
 const MAX_DIST = OUTER_RADIUS - KNOB_RADIUS + 4;
+const AIM_DEAD_ZONE = 0.10;
+const MOVE_DEAD_ZONE = 0.38;
 const SEND_INTERVAL_MS = 50; // Limit movement updates to twenty per second.
 
-export const Joystick: React.FC<JoystickProps> = ({ onMove }) => {
+export const Joystick = memo(function GameJoystick({ onMove }: JoystickProps) {
   const knobX = useSharedValue(0);
   const knobY = useSharedValue(0);
   const lastSentRef = useRef(0);
 
-  const emitMove = (nx: number, ny: number, force = false) => {
+  const emitMove = (nx: number, ny: number, released = false) => {
     const now = Date.now();
-    if (!force && now - lastSentRef.current < SEND_INTERVAL_MS) {
+    if (!released && now - lastSentRef.current < SEND_INTERVAL_MS) {
       return;
     }
     lastSentRef.current = now;
-    let facing: Facing | undefined;
-    if (Math.hypot(nx, ny) > 0.15) {
-      if (Math.abs(nx) > Math.abs(ny)) {
-        facing = nx > 0 ? 'E' : 'W';
-      } else {
-        facing = ny > 0 ? 'S' : 'N';
-      }
-    }
-    onMove(nx, ny, facing);
+    const distance = Math.hypot(nx, ny);
+    const facingDeg = distance > AIM_DEAD_ZONE ? Math.atan2(ny, nx) * 180 / Math.PI : undefined;
+    const moving = !released && distance > MOVE_DEAD_ZONE;
+    onMove(moving ? nx : 0, moving ? ny : 0, facingDeg);
   };
 
   const pan = Gesture.Pan()
+    .minDistance(2)
     .onUpdate((e) => {
       const dist = Math.hypot(e.translationX, e.translationY);
       const clamped = Math.min(dist, MAX_DIST);
@@ -46,15 +43,10 @@ export const Joystick: React.FC<JoystickProps> = ({ onMove }) => {
       knobY.value = cy;
       runOnJS(emitMove)(cx / MAX_DIST, cy / MAX_DIST, false);
     })
-    .onEnd(() => {
+    .onFinalize((e) => {
+      runOnJS(emitMove)(e.translationX / MAX_DIST, e.translationY / MAX_DIST, true);
       knobX.value = 0;
       knobY.value = 0;
-      runOnJS(emitMove)(0, 0, true);
-    })
-    .onFinalize(() => {
-      knobX.value = 0;
-      knobY.value = 0;
-      runOnJS(emitMove)(0, 0, true);
     });
 
   const knobStyle = useAnimatedStyle(() => ({
@@ -68,7 +60,7 @@ export const Joystick: React.FC<JoystickProps> = ({ onMove }) => {
       </View>
     </GestureDetector>
   );
-};
+});
 
 const styles = StyleSheet.create({
   outer: {

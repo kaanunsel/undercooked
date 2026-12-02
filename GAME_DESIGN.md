@@ -68,10 +68,10 @@ All recipes require a `PLATE`:
 
 | Recipe ID | Display Name | Required Ingredients on Plate | Base Points | Order Time Limit |
 |---|---|---|---|---|
-| `SALAD` | Garden Salad | `CHOPPED_LETTUCE` + `CHOPPED_TOMATO` | `40` | `45s` |
-| `BURGER` | Plain Burger | `BUN` + `COOKED_PATTY` | `60` | `55s` |
-| `CHEESEBURGER` | Cheeseburger | `BUN` + `COOKED_PATTY` + `SLICED_CHEESE` | `80` | `65s` |
-| `DELUXE_BURGER` | Deluxe Burger | `BUN` + `COOKED_PATTY` + `CHOPPED_LETTUCE` + `CHOPPED_TOMATO` | `110` | `75s` |
+| `SALAD` | Garden Salad | `CHOPPED_LETTUCE` + `CHOPPED_TOMATO` | `40` | `67.5s` |
+| `BURGER` | Plain Burger | `BUN` + `COOKED_PATTY` | `60` | `82.5s` |
+| `CHEESEBURGER` | Cheeseburger | `BUN` + `COOKED_PATTY` + `SLICED_CHEESE` | `80` | `97.5s` |
+| `DELUXE_BURGER` | Deluxe Burger | `BUN` + `COOKED_PATTY` + `CHOPPED_LETTUCE` + `CHOPPED_TOMATO` | `110` | `112.5s` |
 
 - An on-time delivery awards the recipe’s fixed points.
 - **Penalties**:
@@ -82,17 +82,18 @@ All recipes require a `PLATE`:
 ### 2.5 Mobile Controls (Landscape Layout)
 - **Top HUD Strip**: Up to 5 order cards (recipe icon, ingredient pills, color-coded countdown bar) + Shared Team Score + Shift Countdown Timer.
 - **Center Canvas**: `@shopify/react-native-skia` 2D kitchen rendering tiles, stations, chefs, held items, glowing target-tile indicator, circular chop/cook progress rings, and warning smoke when a patty is close to burning.
-- **Bottom-Left**: Virtual Joystick (`react-native-gesture-handler`) outputting normalized `(dx, dy)` movement vector.
-- **Bottom-Right**: Two large thumb buttons:
+- The **bottom-left joystick** accepts any angle. A small drag turns the chef in place, and a larger drag moves the chef. The roster above it shows each chef’s name and TCP round-trip time.
+- The targeted station’s information appears above the **bottom-right action buttons**. The server chooses the nearest cardinal direction to identify the target.
   - **`GRAB / DROP`** (Primary): Pick up, drop, plate, or serve on the highlighted facing tile.
   - **`CHOP`** (Secondary, hold): Face a board with a raw ingredient and hold to chop it. Only the current chef advances that board. If they release, move out of reach, turn away, or disconnect, another chef who is facing the board and still holding `CHOP` continues from the saved progress. Picking up the ingredient resets its progress.
+- Gameplay concurrency notices appear at the **bottom center** for six seconds. Tap a notice to inspect the actor, station, event sequence and server explanation. The details stay open until closed.
 
 ---
 
 ## 3. Example Gameplay Scenarios (Highlighting Real Concurrency)
 
 ### Scenario 1 — Cooperative Assembly Line (3 Chefs)
-1. `OrderGeneratorThread` deposits Order #1 (`CHEESEBURGER`, 65s) and Order #2 (`SALAD`, 45s) into `OrderBoard`.
+1. `OrderGeneratorThread` deposits Order #1 (`CHEESEBURGER`, 97.5s) and Order #2 (`SALAD`, 67.5s) into `OrderBoard`.
 2. **Chef Red** grabs `RAW_PATTY` from `[M]` and places it on Stove `[S0]`. `GameTickThread` increments cook progress every 50ms.
 3. **Chef Blue** grabs `RAW_CHEESE` from `[H]`, places it on Chopping Board `[CB0]`, and holds `CHOP` for `2.0s` until `SLICED_CHEESE` is ready.
 4. **Chef Green** grabs a clean plate from `[P]` (`PlatePool` drops from `4 → 3`), puts a `BUN` on it, picks up `COOKED_PATTY` from `[S0]` and `SLICED_CHEESE` from `[CB0]`, and delivers at `[SV]`.
@@ -149,19 +150,28 @@ Every message is a compact single-line UTF-8 JSON object terminated by `\n` over
 | `JOIN_ROOM` | `roomCode` | Join existing room (`WAITING` state) |
 | `SET_READY` | `ready` (`true`/`false`) | Toggle ready state in lobby |
 | `START_GAME` | *(none)* | Host starts the shift (wakes `RoomStateMonitor`) |
-| `MOVE` | `dx`, `dy` (`-1.0..1.0`), `facing` (`N`/`S`/`E`/`W`) | Continuous movement input (~20 Hz while moving) |
+| `MOVE` | `dx`, `dy` (`-1.0..1.0`), optional `facingDeg` | Continuous clockwise angle (east = 0°, south = 90°). Legacy clients can send `facing` (`N`/`S`/`E`/`W`) |
 | `INTERACT` | *(none)* | Primary `GRAB / DROP / PLATE / SERVE` action on facing tile |
 | `CHOP` | `active` (`true`/`false`) | Set held input. The server assigns one eligible chef per board and handles takeover |
-| `LEAVE_ROOM` | *(none)* | Leave room cleanly |
+| `LEAVE_ROOM` | *(none)* | Release the chef's seat |
+| `SUSPEND_ROOM` | *(none)* | Clear movement and chop input and pause room updates on this connection |
+| `RESUME_ROOM` | `roomCode`, `token` | Restore the reserved seat on the existing or a replacement TCP connection |
+| `PING` | `id`, optional previous `rttMs` | Measure TCP round-trip time and publish the previous reading |
 
 ### Server → Client
 | `type` | Payload Fields | Purpose |
 |---|---|---|
+| `ROOM_SESSION` | `roomCode`, `playerId`, `token` | Send the joining chef a private resume token |
+| `ROOM_SYNC` | `seq`, `roomCode`, `playerId`, `hostId`, `state`, lobby players, plus the map and snapshot during play or the result after the shift | Resume from the authoritative room state |
+| `PONG` | `id`, `t` | Echo the probe ID and include the server time |
 | `WELCOME` | `playerId`, `serverVersion` | Acknowledge connection |
 | `ROOM_LIST` | `rooms: [{code, players, maxPlayers, state}]` | Open rooms snapshot |
 | `LOBBY_STATE` | `roomCode`, `hostId`, `state`, `durationSec`, `players: [{id, slot, name, ready}]` | Lobby updates |
 | `GAME_START` | `roomCode`, `gridW`, `gridH`, `stations: [...]`, `durationSec` | Static kitchen map + shift start |
-| `STATE_SNAPSHOT` | `seq` (room broadcast sequence, assigned at dequeue), `timeLeftMs`, `score`, `cleanPlates`, `washingPlates`, `players: [...]`, `stationItems: [...]`, `orders: [...]` | Authoritative 20 Hz world snapshot |
+| `STATE_SNAPSHOT` | `seq` (room broadcast sequence, assigned at dequeue), `timeLeftMs`, `score`, `cleanPlates`, `washingPlates`, `players: [...]` (including `facingDeg`, cardinal `facing`, `online`, `pingMs`), `stationItems: [...]`, `orders: [...]` | Authoritative 20 Hz world snapshot |
 | `GAME_EVENT` | `seq`, `event` (`ORDER_COMPLETE`, `ORDER_EXPIRED`, `WRONG_DISH`, `CHOP_DONE`, `PATTY_COOKED`, `PATTY_BURNT`, `PLATE_RETURNED`, `TOAST`), `actorId`, `detail`, `pointsDelta` | Sound/visual feedback triggers |
+| `CONCURRENCY_EVENT` | `seq`, `event`, `actorId`, optional `peerId`, station ID and tile coordinates, `atMs`, `detail` | Diagnose station lock waits, chop contention and handoffs, empty plate pool, and atomic serving |
 | `GAME_OVER` | `score`, `stars`, `ordersCompleted`, `ordersExpired`, `playerStats: [...]` | End-of-shift summary |
 | `ERROR` | `code`, `message` | Validation or room error |
+
+A sleeping phone keeps its seat while the shift timer runs. If the operating system closes the socket, the app uses the resume token when it returns to the foreground. The server retires a finished room after its last connection closes. A waiting lobby with no connections gets a grace period of the selected shift length.

@@ -24,14 +24,20 @@ class UndercookedTcpClient {
     const sock = TcpSocket.createConnection(
       { host: host.trim(), port },
       () => {
-        this.isConnected = true;
-        this.notifyStatus(true);
+        if (this.socket === sock) {
+          sock.setKeepAlive(true);
+          this.isConnected = true;
+          this.notifyStatus(true);
+        }
       },
     );
 
     this.socket = sock;
 
     sock.on('data', (chunk: string | { toString(encoding?: string): string }) => {
+      if (this.socket !== sock) {
+        return;
+      }
       const text = typeof chunk === 'string' ? chunk : chunk.toString('utf8');
       this.rxBuffer += text;
 
@@ -40,6 +46,9 @@ class UndercookedTcpClient {
       this.rxBuffer = lines.pop() ?? '';
 
       for (const rawLine of lines) {
+        if (this.socket !== sock) {
+          return;
+        }
         const trimmed = rawLine.trim();
         if (!trimmed) {
           continue;
@@ -56,15 +65,18 @@ class UndercookedTcpClient {
     });
 
     sock.on('error', (error: Error) => {
-      const wasConnected = this.isConnected;
-      this.isConnected = false;
-      this.notifyStatus(false, error?.message || (wasConnected ? 'Connection lost' : 'Unable to reach TCP server'));
+      if (this.socket === sock) {
+        const wasConnected = this.isConnected;
+        this.disconnect();
+        this.notifyStatus(false, error?.message || (wasConnected ? 'Connection lost' : 'Unable to reach TCP server'));
+      }
     });
 
     sock.on('close', () => {
-      this.isConnected = false;
-      this.socket = null;
-      this.notifyStatus(false);
+      if (this.socket === sock) {
+        this.disconnect();
+        this.notifyStatus(false);
+      }
     });
   }
 
@@ -82,15 +94,10 @@ class UndercookedTcpClient {
   }
 
   disconnect(): void {
-    if (this.socket) {
-      try {
-        this.socket.destroy();
-      } catch {
-        // The connection is being discarded.
-      }
-      this.socket = null;
-    }
+    const socket = this.socket;
+    this.socket = null;
     this.isConnected = false;
+    socket?.destroy();
     this.rxBuffer = '';
   }
 

@@ -3,7 +3,7 @@
 A 2D multiplayer cooperative cooking game built for **Boğaziçi University CMPE 436: Concurrent and Distributed Programming** (Fall 2026–2027).
 
 <p align="center">
-  <img src="docs/images/gameplay.jpg" alt="Undercooked 2D multiplayer kitchen gameplay screenshot" width="100%" />
+  <img src="docs/images/gameplay-iphone-se.png" alt="Undercooked gameplay on iPhone SE" width="100%" />
 </p>
 
 > *Real-time 1–4 player cooperative kitchen (12×8 top-down grid) rendered with React Native Skia — featuring a bounded timed order board, contested stoves & chopping boards, a finite 4-plate pool with an asynchronous dishwasher, and a plain-Java raw TCP backend with hand-rolled concurrency primitives.*

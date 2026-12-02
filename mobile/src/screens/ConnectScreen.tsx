@@ -31,7 +31,7 @@ export const ConnectScreen: React.FC = () => {
   const handleConnect = () => {
     clearError();
     const parsedPort = parseInt(port, 10) || 6789;
-    setServerConfig(host.trim() || '127.0.0.1', parsedPort, name.trim() || 'Chef');
+    setServerConfig(host.trim() || '127.0.0.1', parsedPort, name.trim());
     connectToServer();
   };
 
@@ -42,7 +42,9 @@ export const ConnectScreen: React.FC = () => {
     >
       <View style={styles.leftCol}>
         <Text style={styles.badge}>CMPE 436 • RAW TCP MULTIPLAYER</Text>
-        <Text style={styles.title}>UNDERCOOKED</Text>
+        <Text style={styles.title} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
+          UNDERCOOKED
+        </Text>
         <Text style={styles.subtitle}>
           2D Cooperative Kitchen Simulator backed by a Plain-Java Multithreaded TCP ServerSocket.
         </Text>
@@ -61,8 +63,12 @@ export const ConnectScreen: React.FC = () => {
         <TextInput
           style={styles.input}
           value={name}
-          onChangeText={setName}
-          placeholder="e.g. Kaan"
+          accessibilityLabel="Chef Nickname"
+          onChangeText={(text) => {
+            setName(text);
+            clearError();
+          }}
+          placeholder="Alex"
           placeholderTextColor="#78909C"
           maxLength={16}
         />
@@ -95,6 +101,7 @@ export const ConnectScreen: React.FC = () => {
         {connectionError && <Text style={styles.error}>{connectionError}</Text>}
 
         <Pressable
+          accessibilityRole="button"
           style={[styles.connectBtn, connecting && styles.connectBtnDisabled]}
           onPress={handleConnect}
           disabled={connecting}

@@ -38,6 +38,11 @@ public class BakeryLock implements Lock {
 
     @Override
     public void requestCS(int pid) {
+        requestCSAndGetBlocker(pid);
+    }
+
+    /** Returns the first slot whose ticket caused this request to wait, or -1. */
+    public int requestCSAndGetBlocker(int pid) {
         validatePid(pid);
 
         // Choose a ticket larger than every visible ticket.
@@ -54,6 +59,7 @@ public class BakeryLock implements Lock {
         choosing[pid].value = false;
 
         // Wait for smaller tickets. If two tickets match, the smaller thread slot goes first.
+        int blocker = -1;
         for (int j = 0; j < numThreads; j++) {
             if (j == pid) {
                 continue;
@@ -70,9 +76,13 @@ public class BakeryLock implements Lock {
                 if (order > 0 || (order == 0 && j > pid)) {
                     break;
                 }
+                if (blocker == -1) {
+                    blocker = j;
+                }
                 Thread.yield();
             }
         }
+        return blocker;
     }
 
     @Override

@@ -231,7 +231,7 @@ Shows how `GameTickThread` advances kitchen and order timers, captures a consist
 
 Room access is FIFO, with concurrent admission for adjacent readers. Snapshot capture uses exclusive room access. Shutdown interrupts the broadcaster's queued read, and shift reset retires the old order and plate semaphores to wake their waiters.
 
-Direct replies and broadcasts share one `BufferedWriter` per connection. Each `sendLine()` writes the complete JSON line, including its newline, in one call protected by the writer's internal lock. A subsequent `flush()` can send several complete lines together.
+Direct replies and broadcasts share one `BufferedWriter` per connection. The connection holds the writer monitor across the complete newline-delimited frame and its flush. The broadcaster also delivers targeted room syncs through the room’s bounded queue, so resuming clients rejoin the ordered stream at the current state.
 
 ```mermaid
 sequenceDiagram

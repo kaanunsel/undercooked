@@ -3,7 +3,6 @@ package undercooked.game;
 import java.util.List;
 import undercooked.concurrency.LamportClock;
 import undercooked.net.ClientConnection;
-import undercooked.net.MiniJson;
 
 /**
  * This worker reads updates from a bounded queue and sends them to the players. It releases
@@ -23,11 +22,18 @@ public class RoomBroadcasterThread extends Thread {
     public void run() {
         while (!room.getStateMonitor().isClosed()) {
             try {
-                MiniJson.Obj message = room.getBroadcastQueue().fetchInterruptible();
-                String jsonLine = message.put("seq", clock.tick()).toString();
+                Room.Broadcast broadcast = room.getBroadcastQueue().fetchInterruptible();
+                String jsonLine = broadcast.message().put("seq", clock.tick()).toString();
                 List<ClientConnection> connections = room.snapshotConnections();
+                ClientConnection recipient = broadcast.recipient();
+                if (recipient != null) {
+                    if (connections.contains(recipient)) {
+                        recipient.sendRoomSync(jsonLine, broadcast.generation());
+                    }
+                    continue;
+                }
                 for (ClientConnection conn : connections) {
-                    if (conn.isOpen()) {
+                    if (conn.getCurrentRoom() == room && conn.receivesRoomUpdates()) {
                         conn.sendLine(jsonLine);
                     }
                 }

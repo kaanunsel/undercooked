@@ -1,7 +1,6 @@
 package undercooked.game;
 
 import undercooked.concurrency.BakeryLock;
-import undercooked.concurrency.Lock;
 import undercooked.concurrency.ResourceLocker;
 import undercooked.net.MiniJson;
 
@@ -56,7 +55,7 @@ public class Station implements ResourceLocker.LockableResource {
     }
 
     @Override
-    public Lock getLock() {
+    public BakeryLock getLock() {
         if (lock == null) {
             throw new IllegalStateException(type + " has no station lock");
         }

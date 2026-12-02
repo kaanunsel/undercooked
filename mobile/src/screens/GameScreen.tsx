@@ -3,7 +3,10 @@ import { LayoutChangeEvent, Pressable, StyleSheet, Text, View } from 'react-nati
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ActionButtons } from '../game/ActionButtons';
 import { Joystick } from '../game/Joystick';
-import { KitchenCanvas } from '../game/KitchenCanvas';
+import { CHEF_COLORS, KitchenCanvas } from '../game/KitchenCanvas';
+import { getFacingTile } from '../game/facing';
+import { StationInfo } from '../game/StationInfo';
+import { CONCURRENCY_TITLES } from '../game/ConcurrencyDetails';
 import { OrderBar } from '../game/OrderBar';
 import {
   isAudioMuted,
@@ -21,7 +24,7 @@ function describeHeldItem(item: ItemDto | null | undefined): { label: string; re
   if (item.type === 'PLATE') {
     if (item.recipe) {
       const nice = item.recipe.replace('_', ' ');
-      return { label: `READY: ${nice} → Bring to SERVE ▶`, readyToServe: true };
+      return { label: `${nice} → SERVE ▶`, readyToServe: true };
     }
     const list = (item.contents ?? []).map((c) => c.replace('CHOPPED_', '').replace('SLICED_', '').replace('COOKED_', ''));
     return {
@@ -47,6 +50,9 @@ export const GameScreen: React.FC = () => {
     cleanPlates,
     washingPlates,
     toast,
+    resuming,
+    concurrencyNotice,
+    openConcurrencyDetails,
     sendMove,
     sendInteract,
     sendChop,
@@ -69,6 +75,11 @@ export const GameScreen: React.FC = () => {
   };
 
   const localPlayer = players.find((p) => p.id === playerId);
+  const highlight = localPlayer ? getFacingTile(localPlayer.x, localPlayer.y, localPlayer.facing) : null;
+  const target = highlight && stations.find(
+    (station) => station.x === highlight.tx && station.y === highlight.ty && station.type !== 'WALL',
+  );
+  const targetItem = target ? stationItems.find((item) => item.x === target.x && item.y === target.y) : undefined;
   const heldSummary = describeHeldItem(localPlayer?.heldItem);
 
   const leftPad = Math.max(16, insets.left);
@@ -84,63 +95,99 @@ export const GameScreen: React.FC = () => {
         washingPlates={washingPlates}
       />
 
-      <View style={[styles.stage, { paddingBottom: Math.max(6, insets.bottom * 0.4) }]} onLayout={onCanvasLayout}>
-        <KitchenCanvas
-          width={canvasSize.width}
-          height={canvasSize.height}
-          gridW={gridW}
-          gridH={gridH}
-          stations={stations}
-          stationItems={stationItems}
-          players={players}
-          localPlayerId={playerId}
-          cleanPlates={cleanPlates}
-        />
-
-        {toast && (
-          <View
-            pointerEvents="none"
-            style={[
-              styles.toast,
-              toast.tone === 'good'
-                ? styles.toastGood
-                : toast.tone === 'bad'
-                  ? styles.toastBad
-                  : styles.toastInfo,
-            ]}
-          >
-            <Text style={styles.toastText}>{toast.text}</Text>
+      <View style={[styles.stage, { paddingLeft: leftPad, paddingRight: rightPad, paddingBottom: Math.max(6, insets.bottom) }]}>
+        <View style={styles.leftRail}>
+          <View style={styles.utilButtons}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Leave room" style={styles.utilBtn} onPress={leaveRoom}>
+              <Text style={styles.utilText}>✕</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={muted ? 'Unmute' : 'Mute'}
+              style={[styles.utilBtn, muted && styles.utilBtnMuted]}
+              onPress={() => setMuted(toggleAudioMute())}
+            >
+              <Text style={styles.utilText}>{muted ? '🔇' : '🔊'}</Text>
+            </Pressable>
           </View>
-        )}
 
-        <View style={[styles.topLeftBtns, { left: leftPad }]}>
-          <Pressable style={styles.utilBtn} onPress={leaveRoom}>
-            <Text style={styles.utilText}>✕</Text>
-          </Pressable>
-          <Pressable
-            style={[styles.utilBtn, muted && styles.utilBtnMuted]}
-            onPress={() => setMuted(toggleAudioMute())}
-          >
-            <Text style={styles.utilText}>{muted ? '🔇' : '🔊'}</Text>
-          </Pressable>
+          <View style={styles.rosterAndJoystick}>
+            <View style={styles.roster}>
+              <Text style={styles.rosterTitle}>CHEFS</Text>
+              {players.map((player) => (
+                <View key={player.id} style={styles.rosterRow}>
+                  <View style={[styles.chefDot, { backgroundColor: CHEF_COLORS[player.slot] }]} />
+                  <Text style={styles.chefName} numberOfLines={1}>{player.name}</Text>
+                  <Text style={styles.ping}>
+                    {player.online === false ? 'Offline' : player.pingMs == null ? '—' : `${player.pingMs} ms`}
+                  </Text>
+                </View>
+              ))}
+            </View>
+            <Joystick onMove={sendMove} />
+          </View>
         </View>
 
-        {heldSummary && (
-          <View
-            pointerEvents="none"
-            style={[styles.heldPill, heldSummary.readyToServe && styles.heldPillReady]}
-          >
-            <Text style={[styles.heldText, heldSummary.readyToServe && styles.heldTextReady]}>
-              {heldSummary.label}
-            </Text>
-          </View>
-        )}
+        <View style={styles.center}>
+          <View style={styles.canvasArea} onLayout={onCanvasLayout}>
+            <KitchenCanvas
+              width={canvasSize.width}
+              height={canvasSize.height}
+              gridW={gridW}
+              gridH={gridH}
+              stations={stations}
+              stationItems={stationItems}
+              players={players}
+              localPlayerId={playerId}
+              cleanPlates={cleanPlates}
+              highlight={highlight}
+            />
 
-        <View style={[styles.joystickWrap, { left: leftPad + 4 }]}>
-          <Joystick onMove={sendMove} />
+            {(toast || resuming) && (
+              <View
+                pointerEvents="none"
+                style={[
+                  styles.toast,
+                  resuming ? styles.toastInfo
+                    : toast?.tone === 'good' ? styles.toastGood
+                      : toast?.tone === 'bad' ? styles.toastBad : styles.toastInfo,
+                ]}
+              >
+                <Text style={styles.toastText}>{resuming ? 'Reconnecting to kitchen…' : toast?.text}</Text>
+              </View>
+            )}
+          </View>
+
+          <View style={styles.statusRow} pointerEvents="box-none">
+            {heldSummary && (
+              <View style={[styles.heldPill, heldSummary.readyToServe && styles.heldPillReady]}>
+                <Text
+                  numberOfLines={1}
+                  style={[styles.heldText, heldSummary.readyToServe && styles.heldTextReady]}
+                >
+                  {heldSummary.label}
+                </Text>
+              </View>
+            )}
+            {concurrencyNotice && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Concurrency details. ${CONCURRENCY_TITLES[concurrencyNotice.event]}`}
+                style={styles.concurrencyPill}
+                onPress={() => openConcurrencyDetails(concurrencyNotice)}
+              >
+                <Text numberOfLines={1} style={styles.concurrencyText}>
+                  ⚡ {CONCURRENCY_TITLES[concurrencyNotice.event]} ›
+                </Text>
+              </Pressable>
+            )}
+          </View>
         </View>
 
-        <View style={[styles.actionsWrap, { right: rightPad + 4 }]}>
+        <View style={styles.rightRail} pointerEvents="box-none">
+          {target && (
+            <StationInfo station={target} item={targetItem} held={localPlayer?.heldItem ?? null} cleanPlates={cleanPlates} />
+          )}
           <ActionButtons onInteract={sendInteract} onChopChange={sendChop} />
         </View>
       </View>
@@ -155,21 +202,84 @@ const styles = StyleSheet.create({
   },
   stage: {
     flex: 1,
-    position: 'relative',
+    flexDirection: 'row',
+    gap: 6,
   },
-  joystickWrap: {
-    position: 'absolute',
-    bottom: 18,
+  leftRail: {
+    width: 112,
+    justifyContent: 'space-between',
+    paddingVertical: 8,
   },
-  actionsWrap: {
-    position: 'absolute',
-    bottom: 16,
+  rosterAndJoystick: {
+    gap: 8,
   },
-  topLeftBtns: {
-    position: 'absolute',
-    top: 8,
+  roster: {
+    borderRadius: 8,
+    paddingHorizontal: 7,
+    paddingVertical: 5,
+    gap: 3,
+    backgroundColor: '#212630',
+  },
+  rosterTitle: {
+    color: '#B0BEC5',
+    fontSize: 9,
+    fontWeight: '800',
+  },
+  rosterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  chefDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  chefName: {
+    flex: 1,
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  ping: {
+    color: '#B0BEC5',
+    fontSize: 9,
+    fontVariant: ['tabular-nums'],
+  },
+  center: {
+    flex: 1,
+  },
+  canvasArea: {
+    flex: 1,
+  },
+  rightRail: {
+    width: 112,
+    justifyContent: 'flex-end',
+    paddingBottom: 8,
+    gap: 8,
+  },
+  utilButtons: {
     flexDirection: 'row',
     gap: 8,
+  },
+  statusRow: {
+    height: 30,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  concurrencyPill: {
+    flexShrink: 1,
+    borderRadius: 14,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    backgroundColor: '#FFD54F',
+  },
+  concurrencyText: {
+    color: '#211800',
+    fontSize: 11,
+    fontWeight: '800',
   },
   utilBtn: {
     width: 32,
@@ -190,9 +300,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
   },
   heldPill: {
-    position: 'absolute',
-    bottom: 8,
-    alignSelf: 'center',
+    flexShrink: 1,
     backgroundColor: 'rgba(18, 22, 28, 0.88)',
     borderRadius: 14,
     borderWidth: 1,

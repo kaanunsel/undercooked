@@ -33,7 +33,7 @@ public class RoomRegistry {
         }
 
         // Release the directory lock before adding the player to the room.
-        room.addPlayer(creator);
+        sendSession(creator, room, room.addPlayer(creator));
         return room;
     }
 
@@ -53,23 +53,51 @@ public class RoomRegistry {
             return null;
         }
         Player joined = room.addPlayer(client);
-        return (joined != null) ? room : null;
+        if (joined == null) {
+            return null;
+        }
+        sendSession(client, room, joined);
+        return room;
     }
 
-    public void leaveRoom(ClientConnection client) {
-        Room room = client.getCurrentRoom();
-        if (room == null) {
-            return;
+    private void sendSession(ClientConnection conn, Room room, Player player) {
+        if (player != null) {
+            conn.sendLine(new MiniJson.Obj()
+                    .put("type", "ROOM_SESSION")
+                    .put("roomCode", room.getRoomCode())
+                    .put("playerId", player.getPlayerId())
+                    .put("token", player.getResumeToken())
+                    .toString());
         }
-        boolean empty = room.removePlayer(client.getPlayerId());
-        if (empty) {
-            boolean removed = false;
+    }
+
+    public String resumeRoom(String roomCode, String token, ClientConnection client) {
+        Room room;
+        registryMutex.P();
+        try {
+            room = rooms.get(roomCode);
+        } finally {
+            registryMutex.V();
+        }
+        return room == null ? "RESUME_FAILED" : room.resumePlayer(client, token);
+    }
+
+    public void leaveRoom(ClientConnection client, boolean reserveSeat) {
+        Room room = client.getCurrentRoom();
+        if (room != null) {
+            room.detachPlayer(client, reserveSeat);
+        }
+    }
+
+    public void reapExpiredRooms(long nowMs) {
+        for (Room room : snapshotRooms()) {
+            if (!room.closeIfExpired(nowMs)) {
+                continue;
+            }
+            boolean removed;
             registryMutex.P();
             try {
-                if (rooms.get(room.getRoomCode()) == room) {
-                    rooms.remove(room.getRoomCode());
-                    removed = true;
-                }
+                removed = rooms.remove(room.getRoomCode(), room);
             } finally {
                 registryMutex.V();
             }
@@ -79,19 +107,22 @@ public class RoomRegistry {
         }
     }
 
-    public String listRoomsJson() {
-        List<Room> snapshot;
+    private List<Room> snapshotRooms() {
         registryMutex.P();
         try {
-            snapshot = new ArrayList<>(rooms.values());
+            return new ArrayList<>(rooms.values());
         } finally {
             registryMutex.V();
         }
+    }
 
+    public String listRoomsJson() {
+        List<Room> snapshot = snapshotRooms();
         MiniJson.Arr arr = new MiniJson.Arr();
         for (Room r : snapshot) {
-            if (r.getStateMonitor().getState() == RoomStateMonitor.State.WAITING) {
-                arr.addRaw(r.toSummaryJson());
+            String summary = r.toJoinableSummaryJson();
+            if (summary != null) {
+                arr.addRaw(summary);
             }
         }
         return new MiniJson.Obj()

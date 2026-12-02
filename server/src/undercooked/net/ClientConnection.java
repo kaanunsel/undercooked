@@ -23,12 +23,16 @@ public class ClientConnection {
     private volatile String playerName;
     private volatile Room currentRoom;
     private volatile boolean open = true;
+    private volatile int pingMs = -1;
+    private volatile boolean roomUpdatesPaused;
+    private int roomSyncGeneration;
 
     public ClientConnection(String playerId, Socket socket) throws IOException {
         this.playerId = playerId;
         this.playerName = "Chef-" + playerId;
         this.socket = socket;
         this.socket.setTcpNoDelay(true);
+        this.socket.setKeepAlive(true);
         this.reader = new BufferedReader(
                 new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
         this.writer = new BufferedWriter(
@@ -40,6 +44,12 @@ public class ClientConnection {
     }
 
     public boolean sendLine(String jsonLine) {
+        synchronized (writer) {
+            return writeLine(jsonLine);
+        }
+    }
+
+    private boolean writeLine(String jsonLine) {
         if (!open) {
             return false;
         }
@@ -91,6 +101,41 @@ public class ClientConnection {
 
     public void setCurrentRoom(Room currentRoom) {
         this.currentRoom = currentRoom;
+    }
+
+    public int getPingMs() {
+        return pingMs;
+    }
+
+    public void setPingMs(int pingMs) {
+        this.pingMs = pingMs;
+    }
+
+    public synchronized int pauseRoomUpdates() {
+        roomUpdatesPaused = true;
+        pingMs = -1;
+        return ++roomSyncGeneration;
+    }
+
+    public boolean receivesRoomUpdates() {
+        return !roomUpdatesPaused;
+    }
+
+    public synchronized void enableRoomUpdates() {
+        roomSyncGeneration++;
+        roomUpdatesPaused = false;
+    }
+
+    public void sendRoomSync(String jsonLine, int generation) {
+        synchronized (writer) {
+            synchronized (this) {
+                if (generation != roomSyncGeneration) {
+                    return;
+                }
+                roomUpdatesPaused = false;
+            }
+            writeLine(jsonLine);
+        }
     }
 
     public boolean isOpen() {

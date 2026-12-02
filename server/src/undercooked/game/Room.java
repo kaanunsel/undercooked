@@ -26,12 +26,16 @@ public class Room {
     private final KitchenMap map = new KitchenMap(MAX_THREAD_SLOTS);
     private final OrderBoard orderBoard = new OrderBoard();
     private final PlatePool platePool = new PlatePool();
-    private final BoundedBuffer<MiniJson.Obj> broadcastQueue = new BoundedBuffer<>(64);
+    public record Broadcast(MiniJson.Obj message, ClientConnection recipient, int generation) {}
+
+    private final BoundedBuffer<Broadcast> broadcastQueue = new BoundedBuffer<>(64);
 
     private final Player[] seats = new Player[MAX_PLAYERS];
     private String hostPlayerId;
     private int durationSec;
     private long shiftEndMs;
+    private long emptyLobbyDeadlineMs;
+    private String finishedResult;
 
     private final GameTickThread tickThread;
     private final OrderGeneratorThread orderGeneratorThread;
@@ -41,6 +45,7 @@ public class Room {
     public Room(String roomCode, int durationSec) {
         this.roomCode = roomCode;
         this.durationSec = (durationSec == 90 || durationSec == 180) ? durationSec : 180;
+        this.emptyLobbyDeadlineMs = System.currentTimeMillis() + lobbyReservationMs();
 
         this.tickThread = new GameTickThread(this);
         this.orderGeneratorThread = new OrderGeneratorThread(this);
@@ -70,14 +75,16 @@ public class Room {
             if (freeSlot == -1) {
                 return null;
             }
+            boolean hasOnlinePlayer = findOnlinePlayerUnlocked() != null;
             Player p = new Player(conn.getPlayerId(), freeSlot, conn.getPlayerName(), conn, MAX_THREAD_SLOTS);
             double[] spawn = map.getSpawn(freeSlot);
             p.setPosition(spawn[0], spawn[1]);
             seats[freeSlot] = p;
-            if (hostPlayerId == null) {
+            if (hostPlayerId == null || !hasOnlinePlayer) {
                 hostPlayerId = p.getPlayerId();
             }
             conn.setCurrentRoom(this);
+            conn.enableRoomUpdates();
             joined = p;
         } finally {
             rwLock.endWrite();
@@ -89,59 +96,182 @@ public class Room {
         return joined;
     }
 
-    public boolean removePlayer(String playerId) {
-        boolean emptyAfter = false;
-        boolean removed = false;
+    public void detachPlayer(ClientConnection conn, boolean reserveSeat) {
+        boolean updateLobby;
         rwLock.startWrite();
         try {
-            for (int i = 0; i < MAX_PLAYERS; i++) {
-                if (seats[i] != null && seats[i].getPlayerId().equals(playerId)) {
-                    for (Station board : map.getChoppingBoards()) {
-                        board.releaseChop(seats[i]);
-                    }
-                    // Return a plate left in the departing chef’s hands.
-                    Item held = seats[i].getHeldItem();
-                    if (held != null && held.isPlate()) {
-                        platePool.returnCleanPlateImmediate();
-                    }
-                    seats[i].getConnection().setCurrentRoom(null);
-                    seats[i] = null;
-                    removed = true;
-                    break;
-                }
+            Player player = findPlayerUnlocked(conn);
+            if (player == null) {
+                return;
             }
-            if (removed) {
-                int remaining = 0;
-                String newHost = null;
-                for (int i = 0; i < MAX_PLAYERS; i++) {
-                    if (seats[i] != null) {
-                        remaining++;
-                        if (newHost == null) {
-                            newHost = seats[i].getPlayerId();
-                        }
-                    }
-                }
-                if (remaining == 0) {
-                    emptyAfter = true;
-                } else if (playerId.equals(hostPlayerId)) {
-                    hostPlayerId = newHost;
-                }
+            long nowMs = System.currentTimeMillis();
+            clearControlsUnlocked(player);
+            conn.setCurrentRoom(null);
+            player.setConnection(null, nowMs);
+            if (!reserveSeat) {
+                releaseSeatUnlocked(player);
+            }
+            Player onlinePlayer = findOnlinePlayerUnlocked();
+            if (onlinePlayer == null) {
+                emptyLobbyDeadlineMs = nowMs + lobbyReservationMs();
+            } else if (player.getPlayerId().equals(hostPlayerId)) {
+                hostPlayerId = onlinePlayer.getPlayerId();
+            }
+            updateLobby = stateMonitor.getState() == RoomStateMonitor.State.WAITING;
+        } finally {
+            rwLock.endWrite();
+        }
+        if (updateLobby) {
+            broadcastLobbyState();
+        }
+    }
+
+    public void suspendPlayer(ClientConnection conn) {
+        rwLock.startWrite();
+        try {
+            Player player = findPlayerUnlocked(conn);
+            if (player != null) {
+                conn.pauseRoomUpdates();
+                clearControlsUnlocked(player);
             }
         } finally {
             rwLock.endWrite();
         }
-
-        if (removed && !emptyAfter && stateMonitor.getState() == RoomStateMonitor.State.WAITING) {
-            broadcastLobbyState();
-        }
-        return emptyAfter;
     }
 
-    public void setPlayerReady(String playerId, boolean ready) {
+    public String resumePlayer(ClientConnection conn, String token) {
+        ClientConnection oldConnection;
+        boolean updateLobby;
+        rwLock.startWrite();
+        try {
+            long nowMs = System.currentTimeMillis();
+            RoomStateMonitor.State state = stateMonitor.getState();
+            if (state == RoomStateMonitor.State.CLOSED
+                    || (conn.getCurrentRoom() != null && conn.getCurrentRoom() != this)) {
+                return "RESUME_FAILED";
+            }
+
+            Player player = null;
+            for (Player seat : seats) {
+                if (seat != null && seat.getResumeToken().equals(token)) {
+                    player = seat;
+                    break;
+                }
+            }
+            oldConnection = player == null ? null : player.getConnection();
+            if (player == null || (conn.getCurrentRoom() == this && oldConnection != conn)
+                    || (state == RoomStateMonitor.State.WAITING && player.reservationExpired(nowMs, lobbyReservationMs()))
+                    || (state != RoomStateMonitor.State.WAITING && nowMs >= shiftEndMs
+                        && findOnlinePlayerUnlocked() == null)) {
+                return "RESUME_FAILED";
+            }
+
+            // Room write access excludes other producers while we reserve a queue position.
+            if (broadcastQueue.size() == broadcastQueue.getCapacity()) {
+                return "SYNC_BUSY";
+            }
+
+            clearControlsUnlocked(player);
+            if (oldConnection != null && oldConnection != conn) {
+                oldConnection.pauseRoomUpdates();
+                oldConnection.setCurrentRoom(null);
+            }
+            player.setConnection(conn, nowMs);
+            conn.setCurrentRoom(this);
+            if (hostPlayerId == null) {
+                hostPlayerId = player.getPlayerId();
+            }
+            int generation = conn.pauseRoomUpdates();
+            MiniJson.Obj sync = buildLobbyStateUnlocked("ROOM_SYNC")
+                    .put("playerId", player.getPlayerId());
+            if (state == RoomStateMonitor.State.PLAYING) {
+                sync.put("gridW", KitchenMap.WIDTH)
+                        .put("gridH", KitchenMap.HEIGHT)
+                        .putRaw("stations", map.stationsStaticJson())
+                        .putRaw("snapshot", buildSnapshotUnlocked(nowMs, Math.max(0L, shiftEndMs - nowMs)).toString());
+            } else if (state == RoomStateMonitor.State.FINISHED) {
+                sync.putRaw("result", finishedResult);
+            }
+            broadcastQueue.tryDeposit(new Broadcast(sync, conn, generation));
+            updateLobby = state == RoomStateMonitor.State.WAITING;
+        } finally {
+            rwLock.endWrite();
+        }
+        if (oldConnection != null && oldConnection != conn) {
+            oldConnection.close();
+        }
+        if (updateLobby) {
+            broadcastLobbyState();
+        }
+        return null;
+    }
+
+    public boolean closeIfExpired(long nowMs) {
+        boolean lobbyChanged = false;
+        rwLock.startWrite();
+        try {
+            RoomStateMonitor.State state = stateMonitor.getState();
+            if (state == RoomStateMonitor.State.WAITING) {
+                for (Player player : seats) {
+                    if (player != null && player.reservationExpired(nowMs, lobbyReservationMs())) {
+                        releaseSeatUnlocked(player);
+                        lobbyChanged = true;
+                    }
+                }
+            }
+            long expiresAt = state == RoomStateMonitor.State.WAITING ? emptyLobbyDeadlineMs : shiftEndMs;
+            if ((state == RoomStateMonitor.State.WAITING || state == RoomStateMonitor.State.FINISHED)
+                    && nowMs >= expiresAt && findOnlinePlayerUnlocked() == null) {
+                stateMonitor.transitionTo(RoomStateMonitor.State.CLOSED);
+                return true;
+            }
+        } finally {
+            rwLock.endWrite();
+        }
+        if (lobbyChanged) {
+            broadcastLobbyState();
+        }
+        return false;
+    }
+
+    private long lobbyReservationMs() {
+        return durationSec * 1000L;
+    }
+
+    // Callers hold exclusive room access, so all player and station actions have drained.
+    private void clearControlsUnlocked(Player player) {
+        player.clearControls();
+        for (Station board : map.getChoppingBoards()) {
+            board.releaseChop(player);
+        }
+    }
+
+    private void releaseSeatUnlocked(Player player) {
+        Item held = player.getHeldItem();
+        if (held != null && held.isPlate()) {
+            platePool.returnCleanPlateImmediate();
+        }
+        seats[player.getSlot()] = null;
+        if (player.getPlayerId().equals(hostPlayerId)) {
+            Player host = findOnlinePlayerUnlocked();
+            hostPlayerId = host == null ? null : host.getPlayerId();
+        }
+    }
+
+    private Player findOnlinePlayerUnlocked() {
+        for (Player player : seats) {
+            if (player != null && player.isOnline()) {
+                return player;
+            }
+        }
+        return null;
+    }
+
+    public void setPlayerReady(ClientConnection conn, boolean ready) {
         boolean updated = false;
         rwLock.startWrite();
         try {
-            Player p = findPlayerUnlocked(playerId);
+            Player p = findPlayerUnlocked(conn);
             if (p != null && stateMonitor.getState() == RoomStateMonitor.State.WAITING) {
                 p.setReady(ready);
                 updated = true;
@@ -154,7 +284,7 @@ public class Room {
         }
     }
 
-    public String startGame(String requesterId) {
+    public String startGame(ClientConnection conn) {
         String error = null;
 
         rwLock.startWrite();
@@ -162,18 +292,18 @@ public class Room {
             RoomStateMonitor.State st = stateMonitor.getState();
             if (st != RoomStateMonitor.State.WAITING && st != RoomStateMonitor.State.FINISHED) {
                 error = "Room is already in progress";
-            } else if (!requesterId.equals(hostPlayerId)) {
+            } else if (!isHostUnlocked(conn)) {
                 error = "Only the room host can start the shift";
             } else {
                 int count = 0;
                 for (Player p : seats) {
-                    if (p != null) {
+                    if (p != null && p.isOnline()) {
                         count++;
                     }
                 }
                 if (count > 1 && st == RoomStateMonitor.State.WAITING) {
                     for (Player p : seats) {
-                        if (p != null && !p.isReady()) {
+                        if (p != null && p.isOnline() && !p.isReady()) {
                             error = "All chefs must be Ready before starting";
                             break;
                         }
@@ -199,11 +329,11 @@ public class Room {
         return error;
     }
 
-    public String returnToLobby(String requesterId) {
+    public String returnToLobby(ClientConnection conn) {
         String error = null;
         rwLock.startWrite();
         try {
-            if (!requesterId.equals(hostPlayerId)) {
+            if (!isHostUnlocked(conn)) {
                 error = "Only the host can return to lobby";
             } else if (stateMonitor.getState() == RoomStateMonitor.State.FINISHED) {
                 for (Player p : seats) {
@@ -223,6 +353,7 @@ public class Room {
     }
 
     private void resetKitchenUnlocked() {
+        finishedResult = null;
         map.resetAllStations();
         orderBoard.reset();
         platePool.reset();
@@ -234,23 +365,29 @@ public class Room {
         }
     }
 
-    public void handleMove(String playerId, double dx, double dy, String facing) {
+    public void handleMove(ClientConnection conn, double dx, double dy, double facingDeg) {
         rwLock.startRead();
         try {
-            Player player = findPlayerUnlocked(playerId);
-            if (player != null && stateMonitor.isPlaying()) {
-                ResourceLocker.withLock(player.getSlot(), player, () -> player.setMoveInput(dx, dy, facing));
+            Player player = findPlayerUnlocked(conn);
+            if (player != null && conn.receivesRoomUpdates() && stateMonitor.isPlaying()) {
+                ResourceLocker.withLock(player.getSlot(), player, () -> {
+                    String previousFacing = player.getFacing();
+                    player.setMoveInput(dx, dy, facingDeg);
+                    if (!previousFacing.equals(player.getFacing())) {
+                        player.reportChopWait(null);
+                    }
+                });
             }
         } finally {
             rwLock.endRead();
         }
     }
 
-    public void handleChop(String playerId, boolean active) {
+    public void handleChop(ClientConnection conn, boolean active) {
         rwLock.startRead();
         try {
-            Player player = findPlayerUnlocked(playerId);
-            if (player != null && stateMonitor.isPlaying()) {
+            Player player = findPlayerUnlocked(conn);
+            if (player != null && conn.receivesRoomUpdates() && stateMonitor.isPlaying()) {
                 int pid = player.getSlot();
                 ResourceLocker.withLock(pid, player, () -> {
                     player.setChopping(active);
@@ -267,12 +404,12 @@ public class Room {
     }
 
     /** Resolves the target under the player lock before taking any station lock. */
-    public void handleInteract(String playerId) {
+    public void handleInteract(ClientConnection conn) {
         List<MiniJson.Obj> pendingEvents = new ArrayList<>();
         rwLock.startRead();
         try {
-            Player player = findPlayerUnlocked(playerId);
-            if (player == null || !stateMonitor.isPlaying()) {
+            Player player = findPlayerUnlocked(conn);
+            if (player == null || !conn.receivesRoomUpdates() || !stateMonitor.isPlaying()) {
                 return;
             }
             int pid = player.getSlot();
@@ -287,7 +424,19 @@ public class Room {
                                 "Slot " + pid + " holds Player#" + player.getResourceId()
                                         + " and requests Station#" + station.getResourceId() + " (" + station.getType() + ")");
                     }
-                    ResourceLocker.withLock(pid, station, () -> performInteractionLocked(player, station, pendingEvents));
+                    int blocker = station.getLock().requestCSAndGetBlocker(pid);
+                    try {
+                        performInteractionLocked(player, station, pendingEvents);
+                    } finally {
+                        station.getLock().releaseCS(pid);
+                    }
+                    if (blocker >= 0) {
+                        Player peer = blocker < MAX_PLAYERS ? seats[blocker] : null;
+                        String holder = peer == null ? "the kitchen tick" : peer.getName();
+                        pendingEvents.add(buildConcurrencyEvent("STATION_LOCK_WAIT", player, peer, station,
+                                "Bakery lock: " + player.getName() + "'s GRAB waited for " + holder
+                                        + ". The station processed each interaction in ticket order."));
+                    }
                 } else {
                     performInteractionLocked(player, station, pendingEvents);
                 }
@@ -326,6 +475,8 @@ public class Room {
                 } else {
                     pendingEvents.add(buildEventJson("TOAST", player.getPlayerId(),
                             "No clean plates — dishwasher running!", 0));
+                    pendingEvents.add(buildConcurrencyEvent("PLATE_POOL_EMPTY", player, null, station,
+                            "Counting semaphore: all clean plates were checked out. The dishwasher releases a permit when a plate is clean."));
                 }
             } else if (held.isEmptyPlate()) {
                 player.setHeldItem(null);
@@ -339,6 +490,8 @@ public class Room {
                 } else {
                     pendingEvents.add(buildEventJson("TOAST", player.getPlayerId(),
                             "No clean plates — dishwasher running!", 0));
+                    pendingEvents.add(buildConcurrencyEvent("PLATE_POOL_EMPTY", player, null, station,
+                            "Counting semaphore: all clean plates were checked out. The dishwasher releases a permit when a plate is clean."));
                 }
             }
             return;
@@ -362,6 +515,10 @@ public class Room {
                 player.setHeldItem(null);
                 OrderBoard.ServeResult res = orderBoard.tryCompleteOrder(dish, System.currentTimeMillis());
                 platePool.submitDirtyPlate();
+                String result = res.matched ? "Matched order #" + res.orderId + "." : "No matching active order.";
+                pendingEvents.add(buildConcurrencyEvent("ORDER_TRANSACTION", player, null, station,
+                        "Order board binary semaphore: match and removal run as one transaction. " + result
+                                + " The plate was queued for washing."));
 
                 if (res.matched) {
                     player.incrementOrdersServed();
@@ -507,6 +664,7 @@ public class Room {
     private void movePlayer(Player player, double dtSec) {
         double dx = player.getInputDx();
         double dy = player.getInputDy();
+        Station before = player.isChopping() ? map.getFacingStation(player.getX(), player.getY(), player.getFacing()) : null;
         if (Math.abs(dx) > 0.02 || Math.abs(dy) > 0.02) {
             double nextX = player.getX() + dx * Player.MOVE_SPEED_TILES_PER_SEC * dtSec;
             double nextY = player.getY() + dy * Player.MOVE_SPEED_TILES_PER_SEC * dtSec;
@@ -516,6 +674,9 @@ public class Room {
             if (map.isWalkable(player.getX(), nextY)) {
                 player.setPosition(player.getX(), nextY);
             }
+        }
+        if (before != null && before != map.getFacingStation(player.getX(), player.getY(), player.getFacing())) {
+            player.reportChopWait(null);
         }
     }
 
@@ -534,14 +695,34 @@ public class Room {
 
         if (owner != null) {
             if (tryAdvanceChop(board, owner, true, dtMs, pendingEvents)) {
+                reportChopContention(board, owner, pendingEvents);
                 return;
             }
             ResourceLocker.withLock(TICK_THREAD_SLOT, board, () -> board.releaseChop(owner));
         }
         for (Player player : seats) {
             if (player != null && tryAdvanceChop(board, player, false, dtMs, pendingEvents)) {
+                reportChopContention(board, player, pendingEvents);
                 return;
             }
+        }
+    }
+
+    private void reportChopContention(Station board, Player owner, List<MiniJson.Obj> pendingEvents) {
+        for (Player player : seats) {
+            if (player == null || player == owner) {
+                continue;
+            }
+            ResourceLocker.withOrderedLocks(TICK_THREAD_SLOT, player, board, () -> {
+                if (board.getChopOwner() == owner && player.isChopping()
+                        && map.getFacingStation(player.getX(), player.getY(), player.getFacing()) == board
+                        && player.reportChopWait(owner)) {
+                    pendingEvents.add(buildConcurrencyEvent("CHOP_CONTENTION", player, owner, board,
+                            owner.getName() + " owns the board. " + player.getName()
+                                    + " is holding CHOP and can take over the saved progress when "
+                                    + owner.getName() + " releases or moves away."));
+                }
+            });
         }
     }
 
@@ -561,6 +742,12 @@ public class Room {
             if (nextProgress < Station.CHOP_TIME_MS) {
                 if (!retainingOwnership) {
                     board.setChopOwner(player);
+                    player.reportChopWait(null);
+                    if (board.getChopProgressMs() > 0) {
+                        pendingEvents.add(buildConcurrencyEvent("CHOP_HANDOFF", player, null, board,
+                                player.getName() + " took ownership and resumed at "
+                                        + (long) board.getChopProgressMs() + " ms of chopping progress."));
+                    }
                     if (ConcurrencyLogger.isEnabled()) {
                         ConcurrencyLogger.log("CHOP", "Slot " + player.getSlot() + " claimed Board#"
                                 + board.getResourceId() + " at " + (long) board.getChopProgressMs() + " ms");
@@ -601,13 +788,15 @@ public class Room {
                     statsArr.addRaw(p.toStatsJson());
                 }
             }
-            enqueueBroadcast(new MiniJson.Obj()
+            MiniJson.Obj result = new MiniJson.Obj()
                     .put("type", "GAME_OVER")
                     .put("score", score)
                     .put("stars", stars)
                     .put("ordersCompleted", orderBoard.getOrdersCompleted())
                     .put("ordersExpired", orderBoard.getOrdersExpired())
-                    .putRaw("playerStats", statsArr.toString()));
+                    .putRaw("playerStats", statsArr.toString());
+            finishedResult = result.toString();
+            enqueueBroadcast(result);
         } finally {
             rwLock.endWrite();
         }
@@ -648,6 +837,7 @@ public class Room {
 
         MiniJson.Obj snapshot = new MiniJson.Obj()
                 .put("type", "STATE_SNAPSHOT")
+                .put("hostId", hostPlayerId == null ? "" : hostPlayerId)
                 .put("timeLeftMs", timeLeftMs)
                 .putRaw("players", playersArr.toString())
                 .putRaw("stationItems", stationItemsArr.toString());
@@ -658,22 +848,28 @@ public class Room {
     public void broadcastLobbyState() {
         rwLock.startRead();
         try {
-            MiniJson.Arr playersArr = new MiniJson.Arr();
-            for (Player p : seats) {
-                if (p != null) {
-                    playersArr.addRaw(p.toLobbyJson());
-                }
+            if (stateMonitor.getState() == RoomStateMonitor.State.WAITING) {
+                enqueueBroadcast(buildLobbyStateUnlocked("LOBBY_STATE"));
             }
-            enqueueBroadcast(new MiniJson.Obj()
-                    .put("type", "LOBBY_STATE")
-                    .put("roomCode", roomCode)
-                    .put("hostId", hostPlayerId == null ? "" : hostPlayerId)
-                    .put("state", stateMonitor.getState().name())
-                    .put("durationSec", durationSec)
-                    .putRaw("players", playersArr.toString()));
         } finally {
             rwLock.endRead();
         }
+    }
+
+    private MiniJson.Obj buildLobbyStateUnlocked(String type) {
+        MiniJson.Arr playersArr = new MiniJson.Arr();
+        for (Player player : seats) {
+            if (player != null) {
+                playersArr.addRaw(player.toLobbyJson());
+            }
+        }
+        return new MiniJson.Obj()
+                .put("type", type)
+                .put("roomCode", roomCode)
+                .put("hostId", hostPlayerId == null ? "" : hostPlayerId)
+                .put("state", stateMonitor.getState().name())
+                .put("durationSec", durationSec)
+                .putRaw("players", playersArr.toString());
     }
 
     public void emitEvent(String eventName, String actorId, String detail, int pointsDelta) {
@@ -699,9 +895,27 @@ public class Room {
         return obj;
     }
 
+    private MiniJson.Obj buildConcurrencyEvent(String event, Player actor, Player peer, Station station, String detail) {
+        MiniJson.Obj message = new MiniJson.Obj()
+                .put("type", "CONCURRENCY_EVENT")
+                .put("event", event)
+                .put("actorId", actor.getPlayerId())
+                .put("actorName", actor.getName())
+                .put("station", station.getType().name())
+                .put("stationId", station.getResourceId())
+                .put("tileX", station.getTileX())
+                .put("tileY", station.getTileY())
+                .put("atMs", System.currentTimeMillis())
+                .put("detail", detail);
+        if (peer != null) {
+            message.put("peerId", peer.getPlayerId());
+        }
+        return message;
+    }
+
     private void enqueueBroadcast(MiniJson.Obj message) {
         // Drop this message if the queue is full so a slow socket cannot hold up the tick.
-        broadcastQueue.tryDeposit(message);
+        broadcastQueue.tryDeposit(new Broadcast(message, null, 0));
     }
 
     public List<ClientConnection> snapshotConnections() throws InterruptedException {
@@ -709,7 +923,7 @@ public class Room {
         rwLock.startReadInterruptibly();
         try {
             for (Player p : seats) {
-                if (p != null) {
+                if (p != null && p.isOnline()) {
                     list.add(p.getConnection());
                 }
             }
@@ -719,9 +933,12 @@ public class Room {
         return list;
     }
 
-    public String toSummaryJson() {
+    public String toJoinableSummaryJson() {
         rwLock.startRead();
         try {
+            if (stateMonitor.getState() != RoomStateMonitor.State.WAITING || findOnlinePlayerUnlocked() == null) {
+                return null;
+            }
             int count = 0;
             for (Player p : seats) {
                 if (p != null) {
@@ -740,9 +957,14 @@ public class Room {
         }
     }
 
-    private Player findPlayerUnlocked(String playerId) {
+    private boolean isHostUnlocked(ClientConnection conn) {
+        Player player = findPlayerUnlocked(conn);
+        return player != null && player.getPlayerId().equals(hostPlayerId);
+    }
+
+    private Player findPlayerUnlocked(ClientConnection conn) {
         for (Player p : seats) {
-            if (p != null && p.getPlayerId().equals(playerId)) {
+            if (p != null && p.getConnection() == conn) {
                 return p;
             }
         }
@@ -781,7 +1003,7 @@ public class Room {
         return platePool;
     }
 
-    public BoundedBuffer<MiniJson.Obj> getBroadcastQueue() {
+    public BoundedBuffer<Broadcast> getBroadcastQueue() {
         return broadcastQueue;
     }
 
