@@ -40,7 +40,7 @@ public class OrderBoard {
     }
 
     private final BinarySemaphore orderMutex = new BinarySemaphore(true);
-    private CountingSemaphore emptySlots = new CountingSemaphore(MAX_ACTIVE_ORDERS);
+    private volatile CountingSemaphore emptySlots = new CountingSemaphore(MAX_ACTIVE_ORDERS);
 
     private final List<Order> activeOrders = new ArrayList<>();
     private int nextOrderId = 1;
@@ -54,19 +54,23 @@ public class OrderBoard {
      * Blocks on emptySlots.PInterruptible() when MAX_ACTIVE_ORDERS (5) are already active.
      */
     public Order addOrderBlocking(Recipe recipe, long nowMs) throws InterruptedException {
-        if (emptySlots.availablePermits() == 0) {
+        CountingSemaphore shiftSlots = emptySlots;
+        if (shiftSlots.availablePermits() == 0) {
             ConcurrencyLogger.log("ORDER_BOARD",
                     "emptySlots.P() blocking — board full (" + MAX_ACTIVE_ORDERS + "/" + MAX_ACTIVE_ORDERS + ")");
         }
-        emptySlots.PInterruptible();
+        shiftSlots.PInterruptible();
         Order order;
         try {
             orderMutex.PInterruptible();
         } catch (InterruptedException e) {
-            emptySlots.V();
+            shiftSlots.V();
             throw e;
         }
         try {
+            if (shiftSlots != emptySlots) {
+                throw new InterruptedException("Order board reset");
+            }
             order = new Order(nextOrderId++, recipe, nowMs);
             activeOrders.add(order);
             ConcurrencyLogger.log("ORDER_BOARD",
@@ -82,12 +86,12 @@ public class OrderBoard {
      * Non-blocking deposit helper for deterministic tests / starter orders.
      */
     public Order tryAddOrder(Recipe recipe, long nowMs) {
-        if (!emptySlots.tryP()) {
-            return null;
-        }
         Order order;
         orderMutex.P();
         try {
+            if (!emptySlots.tryP()) {
+                return null;
+            }
             order = new Order(nextOrderId++, recipe, nowMs);
             activeOrders.add(order);
         } finally {
@@ -99,11 +103,10 @@ public class OrderBoard {
     /**
      * Atomic serving transaction (Scenario C4):
      * Matches oldest active uncompleted/unexpired order for {@code platedDish}, marks it completed,
-     * removes it, updates score & combo, then signals emptySlots.V() outside mutex.
+     * removes it, updates score and combo, and returns capacity to the same shift.
      */
     public ServeResult tryCompleteOrder(Item platedDish, long nowMs) {
         Recipe dishRecipe = Recipe.matchPlate(platedDish);
-        boolean freedSlot = false;
         ServeResult result;
 
         orderMutex.P();
@@ -123,7 +126,7 @@ public class OrderBoard {
             if (matchedOrder != null) {
                 matchedOrder.markCompleted();
                 activeOrders.remove(matchedOrder);
-                freedSlot = true;
+                emptySlots.V();
 
                 long remaining = matchedOrder.remainingMs(nowMs);
                 double ratio = (double) remaining / matchedOrder.getDurationMs();
@@ -150,9 +153,6 @@ public class OrderBoard {
             orderMutex.V();
         }
 
-        if (freedSlot) {
-            emptySlots.V();
-        }
         return result;
     }
 
@@ -170,6 +170,7 @@ public class OrderBoard {
                 if (!o.isCompleted() && !o.isExpired() && nowMs >= o.getDeadlineMs()) {
                     o.markExpired();
                     it.remove();
+                    emptySlots.V();
                     expiredNow.add(o);
                     score = Math.max(0, score - EXPIRED_ORDER_PENALTY);
                     combo = 0;
@@ -182,9 +183,6 @@ public class OrderBoard {
             orderMutex.V();
         }
 
-        for (int i = 0; i < expiredNow.size(); i++) {
-            emptySlots.V();
-        }
         return expiredNow;
     }
 
@@ -197,6 +195,7 @@ public class OrderBoard {
             combo = 0;
             ordersCompleted = 0;
             ordersExpired = 0;
+            emptySlots.retire();
             emptySlots = new CountingSemaphore(MAX_ACTIVE_ORDERS);
         } finally {
             orderMutex.V();
@@ -248,14 +247,16 @@ public class OrderBoard {
         }
     }
 
-    public String activeOrdersJson(long nowMs) {
+    /** Captures order fields and the subordinate plate snapshot in lock order. */
+    void appendSnapshot(MiniJson.Obj snapshot, long nowMs, Runnable appendPlateCounts) {
         orderMutex.P();
         try {
             MiniJson.Arr arr = new MiniJson.Arr();
             for (Order o : activeOrders) {
                 arr.addRaw(o.toJson(nowMs));
             }
-            return arr.toString();
+            snapshot.put("score", score).put("combo", combo).putRaw("orders", arr.toString());
+            appendPlateCounts.run();
         } finally {
             orderMutex.V();
         }

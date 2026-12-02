@@ -1,25 +1,18 @@
 package undercooked.concurrency;
 
-/**
- * Writer-fair Readers-Writers Lock implemented as a Java Monitor
- * (CMPE 436 lecture3-semaphore-monitor.pdf p.21-24, 38-58).
- *
- * Guarantees:
- * - Multiple concurrent readers when no writer is active or waiting.
- * - Strict exclusion for writers (no read-write or write-write conflict).
- * - Writer starvation prevention: incoming readers wait whenever waitingWriters > 0,
- *   addressing the starvation flaw noted on lecture3 slides 23-24.
- */
+/** FIFO readers-writers monitor. Adjacent queued readers can share access. */
 public class ReadersWritersLock {
-
-    private int activeReaders = 0;
-    private boolean activeWriter = false;
-    private int waitingWriters = 0;
+    private final FairWaitQueue waiters = new FairWaitQueue();
+    private int activeReaders;
+    private boolean activeWriter;
 
     public synchronized void startRead() {
-        while (activeWriter || waitingWriters > 0) {
-            Util.myWait(this);
-        }
+        waiters.awaitUninterruptibly(this, () -> !activeWriter);
+        activeReaders++;
+    }
+
+    public synchronized void startReadInterruptibly() throws InterruptedException {
+        waiters.await(this, () -> !activeWriter);
         activeReaders++;
     }
 
@@ -34,15 +27,8 @@ public class ReadersWritersLock {
     }
 
     public synchronized void startWrite() {
-        waitingWriters++;
-        try {
-            while (activeWriter || activeReaders > 0) {
-                Util.myWait(this);
-            }
-            activeWriter = true;
-        } finally {
-            waitingWriters--;
-        }
+        waiters.awaitUninterruptibly(this, () -> !activeWriter && activeReaders == 0);
+        activeWriter = true;
     }
 
     public synchronized void endWrite() {

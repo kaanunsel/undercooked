@@ -27,7 +27,7 @@ flowchart TB
 
                 subgraph Room["Room Instance (1..4 Players, Bounded N=6 Thread Slots)"]
                     MON["RoomStateMonitor<br/>Java Monitor (wait/notifyAll)"]
-                    RWL["ReadersWritersLock<br/>Writer-Fair Snapshot Guard"]
+                    RWL["ReadersWritersLock<br/>FIFO Room Access"]
                     MAP["KitchenMap 12x8 + Stations<br/>BakeryLock where applicable<br/>Ascending resourceId Lock Order"]
                     OB["OrderBoard (Cap=5)<br/>CountingSemaphore(emptySlots) +<br/>BinarySemaphore(orderMutex)"]
                     PP["PlatePool (Cap=4)<br/>CountingSemaphore(dirtyPlates) +<br/>BinarySemaphore(plateMutex)"]
@@ -64,7 +64,7 @@ flowchart TB
     T_WASH -->|"dirtyPlates.P() + return clean plate"| PP
     T_TICK -->|"Read/Update Timers"| MAP
     T_TICK -->|"Expire Orders"| OB
-    T_TICK -->|"startRead() / endRead()"| RWL
+    T_TICK -->|"Shared simulation / exclusive snapshot"| RWL
     T_TICK -->|"deposit(STATE_SNAPSHOT)"| BQ
 
     T_BC -->|"fetch()"| BQ
@@ -162,12 +162,12 @@ sequenceDiagram
     S0-->>H1: Enter CS (Stove #0)
     H1->>S0: Read item == COOKED_PATTY -> Set Stove #0 item = null
     H1->>P0: Set Chef 0 heldItem = COOKED_PATTY
-    H1->>S0: BakeryLock.releaseCS(slot=0) -> number[0] = 0
+    H1->>S0: BakeryLock.releaseCS(slot=0) -> number[0] = null
     H1->>P0: BakeryLock.releaseCS(slot=0)
 
     S0-->>H2: Enter CS (Stove #0)
     H2->>S0: Read item == null -> No-op (No duplication!)
-    H2->>S0: BakeryLock.releaseCS(slot=1) -> number[1] = 0
+    H2->>S0: BakeryLock.releaseCS(slot=1) -> number[1] = null
     H2->>P1: BakeryLock.releaseCS(slot=1)
 ```
 
@@ -204,8 +204,8 @@ sequenceDiagram
     Note over H1,OB: Atomic Transaction (Chef 0 wins)
     H1->>OB: Match Order #7 (!completed && !expired)
     H1->>OB: Mark completed=true, remove #7, score += 70, combo++
-    H1->>OB: orderMutex.V()
     H1->>OB: emptySlots.V()
+    H1->>OB: orderMutex.V()
     H1->>PP: dirtyPlates.V() (send plate to dishwasher)
 
     par Woken Workers & Second Chef
@@ -213,7 +213,7 @@ sequenceDiagram
         OG->>OB: orderMutex.P() -> Insert new Order #12 -> orderMutex.V()
     and
         PP-->>DW: Wakes up from dirtyPlates.P()!
-        DW->>DW: Util.mySleep(4000ms) [Washing plate]
+        DW->>DW: Thread.sleep(4000ms) [Washing plate]
         DW->>PP: Return clean plate to Plate Dispenser (+1)
     and
         OB-->>H2: Enters orderMutex CS
@@ -229,6 +229,8 @@ sequenceDiagram
 
 Shows how `GameTickThread` advances stove/order timers, captures a consistent world snapshot via `ReadersWritersLock`, and hands it off to `RoomBroadcasterThread` through `BoundedBuffer` so slow TCP sockets never block simulation.
 
+Room access is FIFO, with concurrent admission for adjacent readers. Snapshot capture uses exclusive room access. Shutdown interrupts the broadcaster's queued read, and shift reset retires the old order and plate semaphores to wake their waiters.
+
 Direct replies and broadcasts share one `BufferedWriter` per connection. Each `sendLine()` writes the complete JSON line, including its newline, in one call protected by the writer's internal lock. A subsequent `flush()` can send several complete lines together.
 
 ```mermaid
@@ -243,16 +245,20 @@ sequenceDiagram
     participant SOCK as ClientConnections (BufferedWriter)
 
     loop Every 50ms while Room == PLAYING
-        TICK->>MAP: Advance stove cook/burn timers (per-station BakeryLock, slot=4)
-        TICK->>OB: Expire overdue orders atomically (orderMutex.P/V -> emptySlots.V)
-
         TICK->>RWL: startRead()
-        TICK->>TICK: Build consistent JSON STATE_SNAPSHOT (LamportClock.tick())
+        TICK->>MAP: Advance stove cook/burn timers (per-station BakeryLock, slot=4)
+        TICK->>OB: Expire overdue orders and return permits under orderMutex
         TICK->>RWL: endRead()
 
-        TICK->>BQ: deposit(snapshotJson) [empty.P() -> mutex.P() -> push -> mutex.V() -> filled.V()]
+        TICK->>RWL: startWrite()
+        TICK->>TICK: Capture players, stations, orders and plate counts
+        TICK->>BQ: tryDeposit(snapshot) [drop if full]
+        TICK->>RWL: endWrite()
+
         BQ-->>BC: Wakes from filled.P()
-        BC->>BQ: fetch() -> snapshotJson
+        BC->>BQ: fetchInterruptible() -> snapshot
+        BC->>BC: Assign seq and serialize in dequeue order
+        BC->>RWL: startReadInterruptibly() / endRead() to copy recipients
         loop For each connected ClientConnection
             BC->>SOCK: sendLine(snapshotJson) → write(full line) → flush()
         end

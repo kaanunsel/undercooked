@@ -32,26 +32,29 @@ public final class ConcurrencyTestSuite {
         long startMs = System.currentTimeMillis();
         System.out.println("=== Undercooked CMPE 436 Full Concurrency & TCP Test Suite ===");
 
-        System.out.println("\n[1/6] Mutual Exclusion, Ordered Locking & Lamport Clock Tests");
+        System.out.println("\n[1/7] Mutual Exclusion, Ordered Locking & Lamport Clock Tests");
         MutexStressTest.runAll();
 
-        System.out.println("\n[2/6] BoundedBuffer, CountingSemaphore & ListQueue Tests");
+        System.out.println("\n[2/7] BoundedBuffer, CountingSemaphore & ListQueue Tests");
         BoundedBufferStressTest.runAll();
 
-        System.out.println("\n[3/6] Writer-Fair ReadersWritersLock Tests");
+        System.out.println("\n[3/7] FIFO ReadersWritersLock Tests");
         ReadersWritersStressTest.runAll();
 
-        System.out.println("\n[4/6] Duplicate Order Completion & Expiry Race Tests");
+        System.out.println("\n[4/7] Duplicate Order Completion & Expiry Race Tests");
         DuplicateOrderRaceTest.runAll();
 
-        System.out.println("\n[5/6] Kitchen Station Contention & PlatePool Conservation Tests");
+        System.out.println("\n[5/7] Kitchen Station Contention & PlatePool Conservation Tests");
         StationContentionTest.runAll();
 
-        System.out.println("\n[6/6] Multithreaded Raw TCP ServerSocket Load Test");
+        System.out.println("\n[6/7] Multithreaded Raw TCP ServerSocket Load Test");
         TcpLoadTest.runAll();
+
+        System.out.println("\n[7/7] Targeted Concurrency Guarantees");
+        ConcurrencyGuaranteesTest.runAll();
 
         watchdog.interrupt();
         long elapsed = System.currentTimeMillis() - startMs;
-        System.out.println("\n=== ALL 6 TEST SUITES PASSED in " + elapsed + " ms ===");
+        System.out.println("\n=== ALL 7 TEST SUITES PASSED in " + elapsed + " ms ===");
     }
 }

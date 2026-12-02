@@ -1,56 +1,64 @@
 package undercooked.concurrency;
 
-/**
- * Counting (General) Semaphore implemented using a Java Monitor
- * (CMPE 436 lecture3-semaphore-monitor.pdf p.10, 12, 72).
- */
+/** Counting semaphore with FIFO admission under a Java monitor. */
 public class CountingSemaphore {
-
+    private final FairWaitQueue waiters = new FairWaitQueue();
+    private final int capacity;
     private int value;
+    private boolean retired;
 
     public CountingSemaphore(int initValue) {
-        if (initValue < 0) {
-            throw new IllegalArgumentException("Initial permits must be >= 0, got: " + initValue);
+        this(initValue, Integer.MAX_VALUE);
+    }
+
+    CountingSemaphore(int initValue, int capacity) {
+        if (initValue < 0 || initValue > capacity) {
+            throw new IllegalArgumentException("Initial permits out of range: " + initValue);
         }
         this.value = initValue;
+        this.capacity = capacity;
     }
 
-    /**
-     * Wait / decrement operation (blocking when value == 0).
-     */
     public synchronized void P() {
-        while (value == 0) {
-            Util.myWait(this);
+        waiters.awaitUninterruptibly(this, () -> retired || value > 0);
+        if (retired) {
+            throw new IllegalStateException("Semaphore retired");
         }
         value--;
     }
 
-    /**
-     * Interruptible wait / decrement for clean background-thread shutdown.
-     */
     public synchronized void PInterruptible() throws InterruptedException {
-        while (value == 0) {
-            wait();
+        waiters.await(this, () -> retired || value > 0);
+        if (retired) {
+            throw new InterruptedException("Semaphore retired");
         }
         value--;
     }
 
-    /**
-     * Non-blocking decrement attempt (used by TCP player threads so they never freeze).
-     */
     public synchronized boolean tryP() {
-        if (value == 0) {
+        if (retired || value == 0 || !waiters.isEmpty()) {
             return false;
         }
         value--;
         return true;
     }
 
-    /**
-     * Signal / increment operation (non-blocking).
-     */
     public synchronized void V() {
-        value++;
+        if (retired) {
+            return;
+        }
+        if (value < capacity) {
+            value++;
+        } else if (capacity != 1) {
+            throw new IllegalStateException("Semaphore permits overflow");
+        }
+        notifyAll();
+    }
+
+    /** Cancels waits on an old shift's semaphore. Permits cannot cross shifts. */
+    public synchronized void retire() {
+        retired = true;
+        value = 0;
         notifyAll();
     }
 

@@ -1,22 +1,18 @@
 package undercooked.concurrency;
 
-/**
- * Hardware-primitive-style spin mutex built on TestAndSet (CMPE 436 lecture2.pdf p.41).
- * Satisfies Mutual Exclusion and Progress (not starvation-free under heavy contention).
- */
+/** Test-and-set mutex with FIFO monitor admission for the course demonstration. */
 public class HWMutex implements Lock {
-
     private final TestAndSet lockFlag = new TestAndSet();
+    private final FairWaitQueue waiters = new FairWaitQueue();
 
     @Override
-    public void requestCS(int pid) {
-        while (lockFlag.testAndSet(1) == 1) {
-            Thread.yield();
-        }
+    public synchronized void requestCS(int pid) {
+        waiters.awaitUninterruptibly(this, () -> lockFlag.testAndSet(1) == 0);
     }
 
     @Override
-    public void releaseCS(int pid) {
+    public synchronized void releaseCS(int pid) {
         lockFlag.testAndSet(0);
+        notifyAll();
     }
 }

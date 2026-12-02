@@ -75,10 +75,18 @@ public final class TcpLoadTest {
         try {
             Thread room1 = new Thread(() -> runFourPlayerRoom(port, "RoomA"), "TcpRoomTest-A");
             Thread room2 = new Thread(() -> runFourPlayerRoom(port, "RoomB"), "TcpRoomTest-B");
+            Throwable[] failures = new Throwable[2];
+            room1.setUncaughtExceptionHandler((thread, error) -> failures[0] = error);
+            room2.setUncaughtExceptionHandler((thread, error) -> failures[1] = error);
             room1.start();
             room2.start();
             room1.join();
             room2.join();
+            for (Throwable failure : failures) {
+                if (failure != null) {
+                    throw new AssertionError("TCP room test failed", failure);
+                }
+            }
 
             // Wait briefly for disconnect cleanup on ClientHandlerThreads
             long deadline = System.currentTimeMillis() + 3000;

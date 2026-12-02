@@ -12,20 +12,20 @@ All primitives live in `server/src/undercooked/concurrency/` and mirror Vijay Ga
 
 | Class / Interface | CMPE 436 Slide Reference | Implementation Basis | Where Used in Undercooked |
 |---|---|---|---|
-| `Util` (`myWait`, `mySleep`) | `lecture2.pdf` p.17, `lecture3` p.9 | Plain `Object.wait()` / `Thread.sleep()` wrappers | All blocking primitives & worker loops |
+| `Util` (`myWait`, `mySleep`) | `lecture2.pdf` p.17, `lecture3` p.9 | Plain `Object.wait()` / `Thread.sleep()` wrappers | FIFO wait queues and course sleep helper |
 | `Lock` (`requestCS`, `releaseCS`) | `lecture2.pdf` p.16 | Interface for software/HW mutexes | Implemented by `PetersonLock`, `BakeryLock`, `HWMutex` |
-| `PetersonLock` | `lecture2.pdf` p.21 | 2-thread software mutex (`wantCS[]`, `turn`) with `volatile` holders | Unit/stress-tested; optional 2-thread room handoff |
-| `BakeryLock` | `lecture2.pdf` p.31–33 | N-thread Lamport's Bakery (`choosing[]`, `number[]`, periodic reset) | Per-station mutual exclusion (Chopping Boards, Stoves, Counters) |
-| `TestAndSet` / `HWMutex` | `lecture2.pdf` p.41 | Synchronized `testAndSet(int)` spin mutex | Course implementation and mutual-exclusion stress test only. Contenders can starve. |
-| `BinarySemaphore` | `lecture3` p.9, 11 | `synchronized` + `while (!value) myWait(this)` + `notifyAll()` | Mutual exclusion for `RoomRegistry`, `OrderBoard`, `BoundedBuffer` |
-| `CountingSemaphore` | `lecture3` p.10, 12 | `synchronized` + `while (value == 0) myWait(this)` + `notifyAll()` | `BoundedBuffer` (`emptySlots`/`filledSlots`), Clean/Dirty Plate Pools |
+| `PetersonLock` | `lecture2.pdf` p.21 | 2-thread software mutex (`wantCS[]`, `turn`) with `volatile` holders | Two-thread course demonstration and stress test |
+| `BakeryLock` | `lecture2.pdf` p.31–33 | N-thread Lamport's Bakery (`choosing[]`, `number[]`, immutable multi-digit tickets) | Per-station mutual exclusion (Chopping Boards, Stoves, Counters) |
+| `TestAndSet` / `HWMutex` | `lecture2.pdf` p.41 | Synchronized `testAndSet(int)` with FIFO monitor admission | Course demonstration and tests |
+| `BinarySemaphore` | `lecture3` p.9, 11 | Single permit on the counting semaphore monitor | Mutual exclusion for `RoomRegistry`, `OrderBoard`, `BoundedBuffer` |
+| `CountingSemaphore` | `lecture3` p.10, 12 | FIFO queue, `synchronized`, predicate loop and `notifyAll()` | `BoundedBuffer` (`emptySlots`/`filledSlots`), Clean/Dirty Plate Pools |
 | `BoundedBuffer<T>` | `lecture3` p.15–20 | Circular array + `CountingSemaphore` (`isFull`, `isEmpty`) + `BinarySemaphore` (`mutex`) | `BroadcastQueue` (MPSC event fan-out) & `OrderBoard` capacity gating |
-| `ReadersWritersLock` | `lecture3` p.21–24 | Custom Monitor / Semaphores with writer-preference fairness | Consistent kitchen snapshot reads vs. structural mutations |
-| `RoomStateMonitor` | `lecture3` p.38–58 | Java Monitor (`synchronized`, `while (!cond) myWait(this)`, `notifyAll()`) | Room lobby readiness, pausing/waking room threads, clean shutdown |
-| `LamportClock` | `lecture5-2.pdf`, `lecture10.pdf` | Monotonic logical timestamp per room | Total ordering of state broadcasts & event logs |
+| `ReadersWritersLock` | `lecture3` p.21–24 | FIFO monitor with adjacent reader batching | Shared room access, exclusive lifecycle changes and snapshots |
+| `RoomStateMonitor` | `lecture3` p.38–58 | Java Monitor (`synchronized`, `while (!cond) wait()`, `notifyAll()`) | Room lobby readiness, pausing/waking room threads, clean shutdown |
+| `LamportClock` | `lecture5-2.pdf`, `lecture10.pdf` | Monotonic logical timestamp per room | Sequence assigned by the broadcaster after dequeue |
 
 > **Java Memory Model (JMM) Note on Software Locks (`PetersonLock`, `BakeryLock`)**:
-> On real multi-core CPUs (such as the GCP VM), plain `int[]`/`boolean[]` array elements are not `volatile` in Java, so the JIT compiler can cache reads in registers and cause infinite spins or stale reads. Without touching `java.util.concurrent.atomic`, we wrap each array slot in a tiny inner class (`class VolatileInt { volatile int value; }`, `class VolatileBool { volatile boolean value; }`) and invoke `Thread.yield()` inside spin loops. Volatile fields provide visibility. Yielding is a scheduling hint.
+> On real multi-core CPUs (such as the GCP VM), each software-lock slot publishes its value through a volatile field. Bakery publishes immutable digit arrays through `TicketSlot.value`, and Peterson publishes each intent flag through a volatile boolean. `Thread.yield()` is a scheduling hint.
 
 ---
 
@@ -53,12 +53,10 @@ All primitives live in `server/src/undercooked/concurrency/` and mirror Vijay Ga
 - **Hazard**: Classic **Read-Modify-Write Race Condition** (`lecture2.pdf` p.11). Both threads read `station.item == COOKED_PATTY`, both assign it to their hands (item duplication!), or one overwrites the other's ingredient (lost update).
 - **CMPE 436 Solution**:
   - Each stove, chopping board, and counter has its own **`BakeryLock(MAX_THREAD_SLOTS)`** (Lamport's Bakery Algorithm, `lecture2.pdf` p.31–33).
-  - Why `BakeryLock` is ideal here: Every room has a small, strictly bounded thread count (`MAX_ROOM_THREADS = 6`: player slots `0..3`, `GameTickThread = 4`, `DishwasherThread = 5`). Each thread has a fixed integer `threadSlotId` in `0..5`, directly solving Bakery's slide 38 caveat ("awkward for dynamic threads / large N").
-  - Periodic ticket reset: when `releaseCS(i)` observes all `number[j] == 0`, tickets naturally restart from `1`, preventing integer overflow (`lecture2.pdf` p.32 callout).
+  - Why `BakeryLock` is ideal here: Every room has a small, strictly bounded thread count (`MAX_THREAD_SLOTS = 6`: player slots `0..3`, `GameTickThread = 4`, `DishwasherThread = 5`). Each thread has a fixed integer `threadSlotId` in `0..5`, directly solving Bakery's slide 38 caveat ("awkward for dynamic threads / large N").
+  - `releaseCS(i)` clears the caller's ticket. Ticket assignment starts at `1` after all tickets are cleared. When a ticket reaches the largest digit value, its successor carries to another digit.
 - **Properties**:
-  - **Mutual Exclusion (Safety)**: At most one thread mutates a given station's item or chop/cook timer at a time.
-  - **Progress (Liveness)**: If a station is free and ≥1 chef requests it, one enters without deadlock.
-  - **Starvation-Freedom / FIFO Fairness (Liveness)**: Strictly ordered by `(ticketNumber, threadSlotId)`, so no chef can be starved out of a contested stove or chopping board.
+  - With one active caller per slot, valid positive tickets, eventual scheduling, and finite critical sections, Bakery provides mutual exclusion, progress, and starvation freedom. Contenders are ordered by `(ticketNumber, threadSlotId)`.
 
 ---
 
@@ -70,14 +68,15 @@ All primitives live in `server/src/undercooked/concurrency/` and mirror Vijay Ga
     - `CountingSemaphore emptySlots = new CountingSemaphore(5)` (blocks producer when 5 orders are active).
     - `BinarySemaphore mutex = new BinarySemaphore(true)` (protects the active order list).
   - **Producer (`OrderGeneratorThread`)**:
-    1. Calls `emptySlots.P()` **FIRST** (blocks without holding `mutex` when board is full!).
-    2. Calls `mutex.P()`.
+    1. Calls the current shift’s `emptySlots.PInterruptible()` **FIRST** (blocks without holding `mutex` when board is full!).
+    2. Calls `mutex.PInterruptible()` and confirms the reservation still belongs to the current shift.
     3. Appends the new `Order` with a unique `orderId` and deadline.
     4. Calls `mutex.V()`.
+  - Reset retires the old permit gate, wakes its waiters and starts a fresh gate for the new shift.
   - **Consumer (`ClientHandlerThread` on delivery / `GameTickThread` on expiry)**:
-    - Acquires `mutex.P()`, removes at most one matching/expired order, calls `mutex.V()`, and if an order was removed, calls `emptySlots.V()` to wake up the blocked `OrderGeneratorThread`.
+    - Acquires `mutex.P()`, removes matching or expired orders, returns the freed permits to that shift and calls `mutex.V()`.
 - **Slide Ref**: `lecture3-semaphore-monitor.pdf` p.14–20 (Bounded Buffer Attempt 2 vs. Attempt 3 deadlock).
-- **Invariant**: `0 <= activeOrders.size() <= 5`, and `activeOrders.size() + emptySlots.value == 5` outside critical sections.
+- **Invariant**: `0 <= activeOrders.size() <= 5`, and `activeOrders.size() + available permits + reserved permits == 5` within a live shift.
 
 ---
 
@@ -96,11 +95,10 @@ All primitives live in `server/src/undercooked/concurrency/` and mirror Vijay Ga
         remove order from activeOrders
         update teamScore += base + speedBonus + comboBonus
         combo++
-        signalEmptySlot = true
+        emptySlots.V()
       else:
         teamScore = max(0, teamScore - WRONG_DISH_PENALTY)
     mutex.V()
-    if (signalEmptySlot) emptySlots.V()
     ```
   - `GameTickThread.expireOrders()` uses the **exact same** `OrderBoard.mutex` to check `now >= order.deadline && !order.completed`, set `order.expired = true`, remove it, deduct penalty, reset combo, and then call `emptySlots.V()`.
 - **Slide Ref**: `lecture3-semaphore-monitor.pdf` p.62–67 (Issue 1: Same Lock, Issue 2: Atomic Transactions).
@@ -112,13 +110,13 @@ All primitives live in `server/src/undercooked/concurrency/` and mirror Vijay Ga
 - **Gameplay Trigger**: Every recipe must be plated before serving. The kitchen has **`TOTAL_PLATES = 4`**. Serving a dish consumes a plate; `4.0` seconds later, a clean plate reappears at the `PLATE_DISPENSER`.
 - **Hazard**: Unlimited plate duplication breaks game balance; polling in a loop to check if a dirty plate arrived wastes CPU.
 - **CMPE 436 Solution**:
-  - Two custom `CountingSemaphore`s + a `BinarySemaphore` for counter visibility:
+  - A `CountingSemaphore` signals dirty plates. A `BinarySemaphore` protects the plate counts:
     - `dirtyPlates = new CountingSemaphore(0)` — signals `DishwasherThread` (Event Ordering, `lecture3` p.12).
-    - `cleanPlates` pool (starts at `4`) — checked non-blockingly by players (`tryTakeCleanPlate()`) so a player's TCP thread never freezes if all 4 plates are currently in use/washing; instead the player receives an immediate `"WAIT_FOR_PLATE"` feedback event.
+    - `cleanPlates` pool (starts at `4`) — checked non-blockingly by players (`tryTakeCleanPlate()`) so a player's TCP thread never freezes if all 4 plates are currently in use/washing; the player receives a `TOAST` event when no clean plate is available.
   - **`DishwasherThread` lifecycle**:
-    1. Blocks on `dirtyPlates.P()` (sleeps with zero CPU until a dish is served).
+    1. Waits interruptibly on the current shift’s dirty-plate semaphore.
     2. Sleeps `4000ms` (simulating washing).
-    3. Increments available clean plates at `PLATE_DISPENSER` (under station lock / plate mutex) and emits a `"PLATE_RETURNED"` event.
+    3. Verifies the shift under the plate mutex, then credits the clean plate and emits `PLATE_RETURNED`. Interrupting an in-progress wash returns its dirty permit to the same shift. Reset retires that shift’s semaphore.
 - **Slide Ref**: `lecture3-semaphore-monitor.pdf` p.8–12 (Counting Semaphores & Event Ordering).
 - **Invariant**: `platesInDispenser + platesOnCountersOrInHands + platesBeingWashed == TOTAL_PLATES (4)`.
 
@@ -132,7 +130,7 @@ All primitives live in `server/src/undercooked/concurrency/` and mirror Vijay Ga
     - Every lockable game object has a unique, immutable integer `resourceId`:
       - Player inventories: `0 .. 3`
       - Kitchen stations: `10 .. 49`
-    - Helper `ResourceLocker.withOrderedLocks(int pid, Lockable a, Lockable b, Runnable action)` ALWAYS locks the smaller `resourceId` first, then the larger `resourceId`, and releases in reverse order inside `finally`.
+    - Gameplay acquires the player lock before reading position, movement input and direction. If the resolved target needs a station lock, it acquires that lock while holding the lower-ID player lock. `ResourceLocker` releases each lock in `finally`.
   - Ingredient crates create fresh items and trash only discards or empties held items. These interactions use `ResourceLocker.withLock()` for the player alone, so two chefs can use the same crate or bin without a shared station lock.
 - **Slide Ref**: `lecture3-semaphore-monitor.pdf` p.31, 33; `lecture4-1-deadlock.pdf` p.9, 15.
 - **Proof**: Since every edge in the Wait-For / Resource Allocation Graph points strictly from lower `resourceId` to higher `resourceId`, no directed cycle can exist → **Deadlock is structurally impossible**.
@@ -143,21 +141,21 @@ All primitives live in `server/src/undercooked/concurrency/` and mirror Vijay Ga
 - **Gameplay Trigger**: Up to 4 `ClientHandlerThread`s + `GameTickThread` + `OrderGeneratorThread` + `DishwasherThread` all generate outbound messages (state snapshots, chop sound triggers, order alerts, score popups) that must be sent over TCP sockets to every player in the room.
 - **Hazard**: Writing to slow mobile TCP sockets inside a station or order critical section can stall game simulation. Splitting a JSON message and its newline across writes lets another sender insert text between them.
 - **CMPE 436 Solution**:
-  - Each room owns a `BoundedBuffer<String> broadcastQueue` (capacity `64`) built with our custom `CountingSemaphore` (`emptySlots`, `filledSlots`) + `BinarySemaphore` (`mutex`), strictly using Attempt 2 ordering (`lecture3` p.18).
-  - Game threads produce serialized JSON lines into `broadcastQueue.deposit(msg)` **after** releasing gameplay locks.
-  - A dedicated `RoomBroadcasterThread` blocks on `broadcastQueue.fetch()` and calls `ClientConnection.sendLine()` for each connected client. Direct replies use the same method.
+  - Each room owns a `BoundedBuffer<MiniJson.Obj> broadcastQueue` (capacity `64`) built with our custom `CountingSemaphore` (`emptySlots`, `filledSlots`) + `BinarySemaphore` (`mutex`), strictly using Attempt 2 ordering (`lecture3` p.18).
+  - Producers enqueue with `tryDeposit()`. A full queue drops the message. Socket I/O stays on the broadcaster or on the direct-reply path outside gameplay locks.
+  - After dequeue, the sole broadcaster assigns `seq` and writes the JSON line to each connected client. Accepted broadcasts are numbered in FIFO delivery order. Direct replies use `ClientConnection.sendLine()` too.
   - Each connection shares one `BufferedWriter`. OpenJDK 21 holds the writer's internal lock for the entire `write(jsonLine + "\n")` call, so concurrent senders preserve complete JSON lines. The following `flush()` locks separately and can drain multiple complete lines in write order.
 - **Slide Ref**: `lecture3-semaphore-monitor.pdf` p.14–20, 61.
 
 ---
 
-### Scenario C8 — Consistent World Snapshot Reads vs. Mutations (Readers–Writers Lock)
+### Scenario C8 — Coherent Snapshots and Room Access (Readers–Writers Lock)
 - **Gameplay Trigger**: `GameTickThread` / `RoomBroadcasterThread` (and late-joining/syncing clients) need a consistent snapshot of the room (all players, stations, items, orders, score) so an item never appears duplicated both in a chef's hand and on a counter in the same frame.
 - **Hazard**: Reading mutable room structures concurrently with structural updates causes `ConcurrentModificationException` or torn snapshots. A naive mutex blocks concurrent readers unnecessarily, while a reader-preferred RW lock (`lecture3` p.23) can starve writers.
 - **CMPE 436 Solution**:
-  - Custom **`ReadersWritersLock`** (writer-fair Monitor using `synchronized`, `activeReaders`, `activeWriter`, `waitingWriters`, `while (...) Util.myWait(this)`, `notifyAll()`):
-    - New readers wait if a writer is active **or waiting** (`activeWriter || waitingWriters > 0`), eliminating the writer-starvation flaw highlighted on `lecture3` p.23–24!
-    - Multiple snapshot readers execute concurrently; state-mutating transactions acquire write access (or per-entity ordered locks under a shared read lock for non-structural updates, and exclusive write lock for round start/reset/player join/leave).
+  - `ReadersWritersLock` queues readers and writers together. A writer waits for active readers to leave. Readers at the head can join an existing read group until a writer reaches the head.
+  - Gameplay holds shared room access and acquires individual player and station locks. The tick releases shared access before acquiring exclusive access for the snapshot, so an item transfer cannot fall between copying the player's inventory and the station. The snapshot holds the order lock while reading plate counts, in ascending lock order.
+  - The broadcaster requests room read access interruptibly. On shutdown it can leave the queue even if a writer still holds access.
 - **Slide Ref**: `lecture3-semaphore-monitor.pdf` p.21–24, 38–58.
 
 ---
@@ -167,8 +165,8 @@ All primitives live in `server/src/undercooked/concurrency/` and mirror Vijay Ga
 - **Hazard**: Worker threads (`GameTickThread`, `OrderGeneratorThread`, `DishwasherThread`) spinning in `while (state != PLAYING);` burn 100% CPU; using `if (state != PLAYING) wait();` suffers from spurious wakeups and Mesa-monitor race conditions (`lecture3` p.55–57).
 - **CMPE 436 Solution**:
   - **`RoomStateMonitor`**:
-    - `synchronized void waitUntilPlaying()`: uses a **`while (state == WAITING)`** loop calling `Util.myWait(this)` (`lecture3` p.57).
-    - `synchronized void transitionTo(RoomState next)`: updates state and calls **`notifyAll()`** (`lecture3` p.71 — safer than `notify()` when multiple worker threads wait on the same monitor!).
+    - `synchronized boolean waitUntilPlaying()`: calls interruptible `wait()` while the state is `WAITING` or `FINISHED` (`lecture3` p.57).
+    - `synchronized void transitionTo(State next)` updates state and calls `notifyAll()`. Shift finish interrupts the order generator and dishwasher before releasing the room write lock. Worker events check the playing state and interrupt flag under shared room access. A new shift publishes its start frame before waking workers.
 - **Slide Ref**: `lecture3-semaphore-monitor.pdf` p.38–58, 71.
 
 ---
@@ -181,9 +179,9 @@ All primitives live in `server/src/undercooked/concurrency/` and mirror Vijay Ga
 
 ---
 
-## 3. Global Lock Hierarchy (Deadlock-Freedom Proof)
+## 3. Lock Hierarchy and Circular Wait
 
-To guarantee **zero deadlocks across the entire backend**, every thread MUST respect this strict partial order when nesting locks (a thread holding a lock at Level `k` may ONLY acquire a lock at Level `> k`, never `<= k` except strictly ascending `resourceId` within Level 2):
+To prevent circular wait among ordered application locks, nested acquisition follows this hierarchy. Threads acquire locks at a higher level, with strictly ascending `resourceId` for multiple Level 2 locks.
 
 ```text
 Level 0: RoomRegistry.registryMutex (BinarySemaphore)
@@ -193,7 +191,7 @@ Level 1: Room.rwLock (ReadersWritersLock) & Room.stateMonitor (Java Monitor)
 Level 2: Entity Locks (Player 0..3, lock-bearing Station 10..49 — BakeryLock)
            └─ Multiple Level-2 locks ALWAYS acquired in strictly ascending resourceId order
 Level 3: OrderBoard.mutex (BinarySemaphore)
-           └─ Atomic match/complete/expire only; NEVER calls blocking emptySlots.P() while held
+           └─ Atomic order changes and snapshots. Capacity waits happen before acquiring this lock
 Level 4: PlatePool.mutex (BinarySemaphore)
            └─ Non-blocking plate count update; NEVER calls blocking dirtyPlates.P() while held
 Level 5: BroadcastQueue.mutex (BinarySemaphore)
@@ -205,13 +203,13 @@ Level 5: BroadcastQueue.mutex (BinarySemaphore)
 - `PlatePool.dirtyPlates.P()` is called **only** by `DishwasherThread` when holding **zero** other locks.
 - `BroadcastQueue.filledSlots.P()` is called **only** by `RoomBroadcasterThread` when holding **zero** other locks.
 - Socket writes run outside the gameplay lock hierarchy. `ClientConnection` uses the JDK writer's internal synchronization for each complete line.
-- Player `ClientHandlerThread`s NEVER block on condition semaphores; they execute bounded critical sections and return immediately.
+- Player handlers use non-waiting capacity checks for game resources. They can still wait for lock acquisition and socket writes.
 
-Because the lock acquisition graph is a strict DAG (acyclic), **Circular Wait is impossible**, proving system-wide deadlock freedom.
+The hierarchy rules out circular wait among ordered acquisitions. Interruptible waits remove cancelled entries. Uninterruptible waits remember interrupts and restore the flag after admission, so a waiter releases the monitor while its condition is false.
 
 ---
 
-## 4. Verification & Stress-Testing Results (Verified ✅)
+## 4. Verification & Stress-Testing Results
 
 All concurrency primitives, gameplay race conditions, and raw TCP networking are implemented in plain Java (verified `0` occurrences of `java.util.concurrent`) and tested via `cd server && make test` (`undercooked.tests.ConcurrencyTestSuite`):
 
@@ -227,10 +225,10 @@ All concurrency primitives, gameplay race conditions, and raw TCP networking are
    - `CountingSemaphore` (`permits=4`, `8` threads) → `maxConcurrent == 4 <= 4`.
    - `ListQueue` Monitor (`4P/4C`, `32,000` items) → exact delivery.
 3. **`ReadersWritersStressTest`** (`server/src/undercooked/tests/ReadersWritersStressTest.java`) — **PASSED ✅**:
-   - Writer-fair `ReadersWritersLock` (`6R/3W`, `24,000` writes) → `maxConcurrentReaders >= 4`, zero torn reads, zero writer starvation.
+   - FIFO `ReadersWritersLock` (`6R/3W`, `24,000` writes) → concurrent readers, zero torn reads, and all test writers completed.
 4. **`DuplicateOrderRaceTest`** (`server/src/undercooked/tests/DuplicateOrderRaceTest.java`) — **PASSED ✅**:
    - `4` chefs racing for `1` active `BURGER` order across `300` rounds → strictly `1` winner every round.
-   - Simultaneous completion vs. expiry race across `200` rounds → strictly `1` outcome per round (`completed=97`, `expired=103`, zero double outcomes).
+   - Simultaneous completion vs. expiry race across `200` rounds → strictly `1` outcome per round (zero double outcomes).
    - `OrderBoard` producer blocking → `OrderGenerator` genuinely blocked at `5/5` and unblocked on `emptySlots.V()`.
 5. **`StationContentionTest`** (`server/src/undercooked/tests/StationContentionTest.java`) — **PASSED ✅**:
    - `4` chefs racing for `1` cooked patty on `Stove #0` across `400` rounds → strictly `1` pickup, zero duplication.
@@ -240,3 +238,15 @@ All concurrency primitives, gameplay race conditions, and raw TCP networking are
    - `8` concurrent raw TCP `Socket` clients across `2` rooms → lobby, start, concurrent `MOVE`/`INTERACT`/`CHOP`, monotonically ordered `STATE_SNAPSHOT`s, `0` leaked connections on disconnect.
    - In a separate OpenJDK 21 loopback check, `32` simultaneous TCP clients received distinct IDs from `p1` through `p32`.
    - A separate OpenJDK 21 loopback check had two threads call `sendLine()` on the same connection. All `4,000` JSON lines arrived intact and in per-sender order, including UTF-8 payloads larger than the writer buffer.
+
+7. **`ConcurrencyGuaranteesTest`** — targeted regressions on JDK 21:
+   - **Mutual exclusion.** Seed the first held Bakery ticket at `Integer.MAX_VALUE`. The next ticket carries to a new digit and its owner enters only after release. A room test changes the interaction target under the player lock and checks that each TCP snapshot shows a transferred item exactly once.
+   - **Progress.** Shut down a real room while its broadcaster waits behind an exclusive writer. Verify termination while the writer still holds access. Interrupt a semaphore waiter, confirm a release can enter the monitor, and confirm an interruptible cancellation advances the queue. Reset with an old order producer blocked and a dishwashing operation in flight. The new shift retains its full order capacity and plate invariant.
+   - **Starvation-freedom.** Queue waiters in a known order behind a held lock or empty resource. Verify admission order for both semaphores, `BoundedBuffer`, alternating readers and writers, `ListQueue` consumers, and the test-only `HWMutex`. Verify that `tryP()` and `tryDeposit()` cannot overtake registered waiters.
+   - **Broadcast order.** On a real TCP connection, verify `GAME_START` precedes gameplay frames and that observed broadcast sequence numbers increase.
+
+### Assumptions for the three properties
+
+- Mutual exclusion assumes correct acquisition/release pairing and one active caller per Bakery or Peterson slot. Software-lock ticket digits are immutable once published.
+- Progress and starvation-freedom assume runnable threads are eventually scheduled, critical sections terminate, and the requested condition eventually permits the operation. FIFO admission prevents overtaking after registration. In a readers-writers queue, each head reader can join the current reader group, and a head writer enters after that group drains.
+- A producer may wait while capacity is exhausted and a consumer may wait for data. Socket delivery depends on peer and network progress. These are outside the application-lock fairness guarantee.

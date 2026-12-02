@@ -1,13 +1,15 @@
 package undercooked.concurrency;
 
+import java.util.Arrays;
+
 /**
  * Lamport's Bakery Algorithm for N threads (CMPE 436 lecture2.pdf p.31-33).
  * Satisfies Mutual Exclusion, Progress, and Starvation-Freedom (FIFO fairness).
  *
  * Designed for bounded room thread slots (e.g., N = 6: 4 players + GameTick + Dishwasher).
  * Uses volatile per-slot wrapper objects (plain Java language keyword only) for JMM
- * happens-before visibility across CPU cores. Ticket numbers naturally reset to 1
- * whenever no thread is actively competing for the critical section.
+ * happens-before visibility across CPU cores. Tickets grow by adding digits, so
+ * their ordering survives sustained contention across integer boundaries.
  */
 public class BakeryLock implements Lock {
 
@@ -15,13 +17,16 @@ public class BakeryLock implements Lock {
         volatile boolean value;
     }
 
-    private static final class VolatileInt {
-        volatile int value;
+    private static final int[] FIRST_TICKET = {1};
+
+    private static final class TicketSlot {
+        // Published digits are never modified. Null means the slot is idle.
+        volatile int[] value;
     }
 
     private final int numThreads;
     private final VolatileBool[] choosing;
-    private final VolatileInt[] number;
+    private final TicketSlot[] number;
 
     public BakeryLock(int numThreads) {
         if (numThreads <= 0) {
@@ -29,10 +34,10 @@ public class BakeryLock implements Lock {
         }
         this.numThreads = numThreads;
         this.choosing = new VolatileBool[numThreads];
-        this.number = new VolatileInt[numThreads];
+        this.number = new TicketSlot[numThreads];
         for (int j = 0; j < numThreads; j++) {
             choosing[j] = new VolatileBool();
-            number[j] = new VolatileInt();
+            number[j] = new TicketSlot();
         }
     }
 
@@ -42,14 +47,15 @@ public class BakeryLock implements Lock {
 
         // Step 1: Doorway - pick a ticket strictly greater than all currently visible tickets
         choosing[pid].value = true;
-        int max = 0;
+        int[] max = null;
         for (int j = 0; j < numThreads; j++) {
-            int ticket = number[j].value;
-            if (ticket > max) {
+            int[] ticket = number[j].value;
+            if (ticket != null && (max == null || compareTickets(ticket, max) > 0)) {
                 max = ticket;
             }
         }
-        number[pid].value = 1 + max;
+        int[] ownTicket = nextTicket(max);
+        number[pid].value = ownTicket;
         choosing[pid].value = false;
 
         // Step 2: Wait until every other thread with a smaller (number[j], j) finishes
@@ -61,13 +67,15 @@ public class BakeryLock implements Lock {
                 Thread.yield();
             }
             while (true) {
-                int numJ = number[j].value;
-                int numPid = number[pid].value;
-                if (numJ != 0 && (numJ < numPid || (numJ == numPid && j < pid))) {
-                    Thread.yield();
-                } else {
+                int[] otherTicket = number[j].value;
+                if (otherTicket == null) {
                     break;
                 }
+                int order = compareTickets(otherTicket, ownTicket);
+                if (order > 0 || (order == 0 && j > pid)) {
+                    break;
+                }
+                Thread.yield();
             }
         }
     }
@@ -75,7 +83,36 @@ public class BakeryLock implements Lock {
     @Override
     public void releaseCS(int pid) {
         validatePid(pid);
-        number[pid].value = 0;
+        number[pid].value = null;
+    }
+
+    private static int[] nextTicket(int[] previous) {
+        if (previous == null) {
+            return FIRST_TICKET;
+        }
+        int[] next = previous.clone();
+        for (int i = 0; i < next.length; i++) {
+            if (next[i] != Integer.MAX_VALUE) {
+                next[i]++;
+                return next;
+            }
+            next[i] = 0;
+        }
+        next = Arrays.copyOf(next, next.length + 1);
+        next[next.length - 1] = 1;
+        return next;
+    }
+
+    private static int compareTickets(int[] left, int[] right) {
+        if (left.length != right.length) {
+            return Integer.compare(left.length, right.length);
+        }
+        for (int i = left.length - 1; i >= 0; i--) {
+            if (left[i] != right[i]) {
+                return Integer.compare(left[i], right[i]);
+            }
+        }
+        return 0;
     }
 
     public int getNumThreads() {

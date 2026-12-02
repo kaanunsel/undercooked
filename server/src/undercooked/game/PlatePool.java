@@ -2,6 +2,7 @@ package undercooked.game;
 
 import undercooked.concurrency.BinarySemaphore;
 import undercooked.concurrency.CountingSemaphore;
+import undercooked.net.MiniJson;
 
 /**
  * Finite shared plate pool (TOTAL_PLATES = 4) coordinated via CountingSemaphore
@@ -12,7 +13,7 @@ public class PlatePool {
     public static final int TOTAL_PLATES = 4;
 
     private final BinarySemaphore plateMutex = new BinarySemaphore(true);
-    private CountingSemaphore dirtyPlates = new CountingSemaphore(0);
+    private volatile CountingSemaphore dirtyPlates = new CountingSemaphore(0);
 
     private int cleanPlates = TOTAL_PLATES;
     private int washingPlates = 0;
@@ -60,20 +61,29 @@ public class PlatePool {
             washingPlates++;
             ConcurrencyLogger.log("PLATE_POOL",
                     "Dirty plate submitted -> dirtyPlates.V() (washing=" + washingPlates + ")");
+            dirtyPlates.V();
         } finally {
             plateMutex.V();
         }
-        dirtyPlates.V();
     }
 
     /**
      * Blocking consumer call executed ONLY by DishwasherThread (holding zero other locks).
      */
     public void washOnePlateBlocking(long washDurationMs) throws InterruptedException {
-        dirtyPlates.PInterruptible();
-        Thread.sleep(washDurationMs);
-        plateMutex.P();
+        CountingSemaphore shiftPlates = dirtyPlates;
+        shiftPlates.PInterruptible();
         try {
+            Thread.sleep(washDurationMs);
+            plateMutex.PInterruptible();
+        } catch (InterruptedException e) {
+            shiftPlates.V();
+            throw e;
+        }
+        try {
+            if (shiftPlates != dirtyPlates) {
+                throw new InterruptedException("Plate pool reset");
+            }
             if (washingPlates > 0) {
                 washingPlates--;
             }
@@ -92,7 +102,17 @@ public class PlatePool {
         try {
             cleanPlates = TOTAL_PLATES;
             washingPlates = 0;
+            dirtyPlates.retire();
             dirtyPlates = new CountingSemaphore(0);
+        } finally {
+            plateMutex.V();
+        }
+    }
+
+    void appendSnapshot(MiniJson.Obj snapshot) {
+        plateMutex.P();
+        try {
+            snapshot.put("cleanPlates", cleanPlates).put("washingPlates", washingPlates);
         } finally {
             plateMutex.V();
         }

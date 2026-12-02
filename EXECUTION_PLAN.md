@@ -99,8 +99,8 @@ undercooked/
 **Goal**: Build and rigorously verify every CMPE 436 synchronization primitive before writing any game logic.
 - **Tasks**:
   1. Create `server/Makefile` (pure `javac` + `jar`, zero external JARs).
-  2. Implement `Util`, `Lock`, `PetersonLock`, `BakeryLock` (with `volatile` slot wrappers + periodic ticket reset), `TestAndSet`, `HWMutex`.
-  3. Implement `BinarySemaphore`, `CountingSemaphore`, `BoundedBuffer<T>` (strict Attempt 2 semaphore ordering), `ReadersWritersLock` (writer-fair Monitor), `ResourceLocker` (ascending `resourceId` lock ordering), `LamportClock`.
+  2. Implement `Util`, `Lock`, `PetersonLock`, `BakeryLock` (with `volatile` slot wrappers + overflow-safe multi-digit tickets), `TestAndSet`, `HWMutex` (FIFO course demonstration).
+  3. Implement `BinarySemaphore`, `CountingSemaphore` (FIFO admission), `BoundedBuffer<T>` (strict Attempt 2 semaphore ordering), `ReadersWritersLock` (FIFO Monitor), `ResourceLocker` (ascending `resourceId` lock ordering), `LamportClock`.
   4. Implement `MutexStressTest`, `BoundedBufferStressTest`, `ReadersWritersStressTest` and run `ConcurrencyTestSuite`.
 - **Exit Criteria**:
   - `grep -r "java.util.concurrent" server/src` returns **0 matches**.

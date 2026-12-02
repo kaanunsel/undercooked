@@ -11,6 +11,7 @@ public class ListQueue<T> {
         Node<T> next;
     }
 
+    private final FairWaitQueue consumers = new FairWaitQueue();
     private Node<T> head = null;
     private Node<T> tail = null;
     private int size = 0;
@@ -31,22 +32,16 @@ public class ListQueue<T> {
     }
 
     public synchronized T dequeue() {
-        while (head == null) {
-            Util.myWait(this);
-        }
-        T returnVal = head.data;
-        if (tail == head) {
-            tail = null;
-        }
-        head = head.next;
-        size--;
-        return returnVal;
+        consumers.awaitUninterruptibly(this, () -> head != null);
+        return removeFirst();
     }
 
     public synchronized T dequeueInterruptible() throws InterruptedException {
-        while (head == null) {
-            wait();
-        }
+        consumers.await(this, () -> head != null);
+        return removeFirst();
+    }
+
+    private T removeFirst() {
         T returnVal = head.data;
         if (tail == head) {
             tail = null;

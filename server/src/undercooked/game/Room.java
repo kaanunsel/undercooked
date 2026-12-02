@@ -3,7 +3,6 @@ package undercooked.game;
 import java.util.ArrayList;
 import java.util.List;
 import undercooked.concurrency.BoundedBuffer;
-import undercooked.concurrency.LamportClock;
 import undercooked.concurrency.ReadersWritersLock;
 import undercooked.concurrency.ResourceLocker;
 import undercooked.net.ClientConnection;
@@ -12,12 +11,11 @@ import undercooked.net.MiniJson;
 /**
  * Authoritative multiplayer kitchen room orchestrating all CMPE 436 concurrency primitives:
  * - RoomStateMonitor (Java Monitor: lobby wait/notifyAll)
- * - ReadersWritersLock (writer-fair snapshot vs structural mutation guard)
+ * - FIFO ReadersWritersLock (exclusive snapshots and lifecycle changes)
  * - Per-Player & Per-Station BakeryLock + ResourceLocker ascending lock ordering
  * - OrderBoard (Producer-Consumer Bounded Buffer + atomic completion/expiry)
  * - PlatePool (CountingSemaphore + DishwasherThread event ordering)
  * - BroadcastQueue (BoundedBuffer MPSC fan-out to RoomBroadcasterThread)
- * - LamportClock (monotonic total ordering of room broadcasts)
  */
 public class Room {
 
@@ -29,12 +27,11 @@ public class Room {
     private final String roomCode;
     private final RoomStateMonitor stateMonitor = new RoomStateMonitor();
     private final ReadersWritersLock rwLock = new ReadersWritersLock();
-    private final LamportClock lamportClock = new LamportClock();
 
     private final KitchenMap map = new KitchenMap(MAX_THREAD_SLOTS);
     private final OrderBoard orderBoard = new OrderBoard();
     private final PlatePool platePool = new PlatePool();
-    private final BoundedBuffer<String> broadcastQueue = new BoundedBuffer<>(64);
+    private final BoundedBuffer<MiniJson.Obj> broadcastQueue = new BoundedBuffer<>(64);
 
     private final Player[] seats = new Player[MAX_PLAYERS];
     private String hostPlayerId;
@@ -165,7 +162,6 @@ public class Room {
 
     public String startGame(String requesterId) {
         String error = null;
-        String gameStartJson = null;
 
         rwLock.startWrite();
         try {
@@ -195,25 +191,20 @@ public class Room {
                 if (error == null) {
                     resetKitchenUnlocked();
                     shiftEndMs = System.currentTimeMillis() + (durationSec * 1000L);
-                    stateMonitor.transitionTo(RoomStateMonitor.State.PLAYING);
-                    gameStartJson = new MiniJson.Obj()
+                    enqueueBroadcast(new MiniJson.Obj()
                             .put("type", "GAME_START")
-                            .put("seq", lamportClock.tick())
                             .put("roomCode", roomCode)
                             .put("gridW", KitchenMap.WIDTH)
                             .put("gridH", KitchenMap.HEIGHT)
                             .put("durationSec", durationSec)
-                            .putRaw("stations", map.stationsStaticJson())
-                            .toString();
+                            .putRaw("stations", map.stationsStaticJson()));
+                    stateMonitor.transitionTo(RoomStateMonitor.State.PLAYING);
                 }
             }
         } finally {
             rwLock.endWrite();
         }
 
-        if (gameStartJson != null) {
-            enqueueBroadcast(gameStartJson);
-        }
         return error;
     }
 
@@ -257,14 +248,11 @@ public class Room {
     // =========================================================================
 
     public void handleMove(String playerId, double dx, double dy, String facing) {
-        if (!stateMonitor.isPlaying()) {
-            return;
-        }
         rwLock.startRead();
         try {
-            Player p = findPlayerUnlocked(playerId);
-            if (p != null) {
-                p.setMoveInput(dx, dy, facing);
+            Player player = findPlayerUnlocked(playerId);
+            if (player != null && stateMonitor.isPlaying()) {
+                ResourceLocker.withLock(player.getSlot(), player, () -> player.setMoveInput(dx, dy, facing));
             }
         } finally {
             rwLock.endRead();
@@ -272,66 +260,50 @@ public class Room {
     }
 
     public void handleChop(String playerId, boolean active) {
-        if (!stateMonitor.isPlaying()) {
-            return;
-        }
-        rwLock.startRead();
-        try {
-            Player p = findPlayerUnlocked(playerId);
-            if (p != null) {
-                p.setChopping(active);
-            }
-        } finally {
-            rwLock.endRead();
-        }
-    }
-
-    /**
-     * Handles primary GRAB / DROP / PLATE / SERVE action using:
-     * - Level 1: ReadersWritersLock.startRead()
-     * - Level 2: Player BakeryLock for crates and trash. Other interactions acquire
-     *   the player and station BakeryLocks in ascending resourceId order.
-     * - Level 3: OrderBoard atomic transaction (when serving)
-     * - Level 4: PlatePool (when grabbing/returning/submitting plates)
-     * - Level 5: BroadcastQueue (outside all gameplay locks!)
-     */
-    public void handleInteract(String playerId) {
-        if (!stateMonitor.isPlaying()) {
-            return;
-        }
-        List<String> pendingEvents = new ArrayList<>();
-
         rwLock.startRead();
         try {
             Player player = findPlayerUnlocked(playerId);
-            if (player == null) {
-                return;
-            }
-            int pid = player.getSlot();
-            Station station = map.getFacingStation(player.getX(), player.getY(), player.getFacing());
-            if (station == null) {
-                return;
-            }
-
-            Runnable action = () -> performInteractionLocked(player, station, pendingEvents);
-            if (station.hasInteractionLock()) {
-                ConcurrencyLogger.log("BAKERY",
-                        "Slot " + pid + " requesting ordered locks Player#" + player.getResourceId()
-                                + " -> Station#" + station.getResourceId() + " (" + station.getType() + ")");
-                ResourceLocker.withOrderedLocks(pid, player, station, action);
-            } else {
-                ResourceLocker.withLock(pid, player, action);
+            if (player != null && stateMonitor.isPlaying()) {
+                ResourceLocker.withLock(player.getSlot(), player, () -> player.setChopping(active));
             }
         } finally {
             rwLock.endRead();
         }
+    }
 
-        for (String evt : pendingEvents) {
-            enqueueBroadcast(evt);
+    /** Resolves the target under the player lock before taking any station lock. */
+    public void handleInteract(String playerId) {
+        List<MiniJson.Obj> pendingEvents = new ArrayList<>();
+        rwLock.startRead();
+        try {
+            Player player = findPlayerUnlocked(playerId);
+            if (player == null || !stateMonitor.isPlaying()) {
+                return;
+            }
+            int pid = player.getSlot();
+            ResourceLocker.withLock(pid, player, () -> {
+                Station station = map.getFacingStation(player.getX(), player.getY(), player.getFacing());
+                if (station == null) {
+                    return;
+                }
+                if (station.hasInteractionLock()) {
+                    ConcurrencyLogger.log("BAKERY",
+                            "Slot " + pid + " holds Player#" + player.getResourceId()
+                                    + " and requests Station#" + station.getResourceId() + " (" + station.getType() + ")");
+                    ResourceLocker.withLock(pid, station, () -> performInteractionLocked(player, station, pendingEvents));
+                } else {
+                    performInteractionLocked(player, station, pendingEvents);
+                }
+            });
+            for (MiniJson.Obj event : pendingEvents) {
+                enqueueBroadcast(event);
+            }
+        } finally {
+            rwLock.endRead();
         }
     }
 
-    private void performInteractionLocked(Player player, Station station, List<String> pendingEvents) {
+    private void performInteractionLocked(Player player, Station station, List<MiniJson.Obj> pendingEvents) {
         Item held = player.getHeldItem();
         Station.Type st = station.getType();
 
@@ -471,60 +443,17 @@ public class Room {
 
     public void stepSimulation(long dtMs, long nowMs) {
         double dtSec = dtMs / 1000.0;
-        List<String> pendingEvents = new ArrayList<>();
-        String snapshotJson = null;
-        boolean shiftOver = false;
-
+        List<MiniJson.Obj> pendingEvents = new ArrayList<>();
         rwLock.startRead();
         try {
             if (!stateMonitor.isPlaying()) {
                 return;
             }
 
-            // 1. Update player positions & chopping progress
-            for (int i = 0; i < MAX_PLAYERS; i++) {
-                Player p = seats[i];
-                if (p == null) {
-                    continue;
-                }
-                double dx = p.getInputDx();
-                double dy = p.getInputDy();
-                if (Math.abs(dx) > 0.02 || Math.abs(dy) > 0.02) {
-                    p.getLock().requestCS(TICK_THREAD_SLOT);
-                    try {
-                        double nextX = p.getX() + dx * Player.MOVE_SPEED_TILES_PER_SEC * dtSec;
-                        double nextY = p.getY() + dy * Player.MOVE_SPEED_TILES_PER_SEC * dtSec;
-                        if (map.isWalkable(nextX, p.getY())) {
-                            p.setPosition(nextX, p.getY());
-                        }
-                        if (map.isWalkable(p.getX(), nextY)) {
-                            p.setPosition(p.getX(), nextY);
-                        }
-                    } finally {
-                        p.getLock().releaseCS(TICK_THREAD_SLOT);
-                    }
-                }
-
-                // Advance chopping if player is holding CHOP facing a Chopping Board
-                if (p.isChopping()) {
-                    Station target = map.getFacingStation(p.getX(), p.getY(), p.getFacing());
-                    if (target != null && target.getType() == Station.Type.CHOPPING_BOARD) {
-                        ResourceLocker.withOrderedLocks(TICK_THREAD_SLOT, p, target, () -> {
-                            Item item = target.getItem();
-                            if (item != null && item.isChoppable()) {
-                                double nextProg = target.getChopProgressMs() + dtMs;
-                                if (nextProg >= Station.CHOP_TIME_MS) {
-                                    item.setType(item.choppedResult());
-                                    target.setChopProgressMs(0.0);
-                                    p.incrementItemsChopped();
-                                    pendingEvents.add(buildEventJson("CHOP_DONE", p.getPlayerId(),
-                                            item.getType().name(), 0));
-                                } else {
-                                    target.setChopProgressMs(nextProg);
-                                }
-                            }
-                        });
-                    }
+            // 1. Read input, update position, and resolve chopping under one player lock.
+            for (Player player : seats) {
+                if (player != null) {
+                    ResourceLocker.withLock(TICK_THREAD_SLOT, player, () -> stepPlayer(player, dtMs, dtSec, pendingEvents));
                 }
             }
 
@@ -561,35 +490,78 @@ public class Room {
                         o.getRecipe().getDisplayName() + " expired!", -OrderBoard.EXPIRED_ORDER_PENALTY));
             }
 
-            // 4. Check shift countdown & build consistent snapshot
-            long timeLeftMs = Math.max(0L, shiftEndMs - nowMs);
-            if (timeLeftMs == 0L) {
-                shiftOver = true;
-            }
-            snapshotJson = buildSnapshotJsonUnlocked(nowMs, timeLeftMs);
         } finally {
             rwLock.endRead();
         }
 
-        for (String evt : pendingEvents) {
-            enqueueBroadcast(evt);
+        long timeLeftMs;
+        rwLock.startWrite();
+        try {
+            if (!stateMonitor.isPlaying()) {
+                return;
+            }
+            timeLeftMs = Math.max(0L, shiftEndMs - nowMs);
+            MiniJson.Obj snapshot = buildSnapshotUnlocked(nowMs, timeLeftMs);
+            for (MiniJson.Obj event : pendingEvents) {
+                enqueueBroadcast(event);
+            }
+            enqueueBroadcast(snapshot);
+        } finally {
+            rwLock.endWrite();
         }
-        if (snapshotJson != null) {
-            enqueueBroadcast(snapshotJson);
-        }
-        if (shiftOver) {
+        if (timeLeftMs == 0L) {
             finishShift();
         }
     }
 
+    private void stepPlayer(Player player, long dtMs, double dtSec, List<MiniJson.Obj> pendingEvents) {
+        double dx = player.getInputDx();
+        double dy = player.getInputDy();
+        if (Math.abs(dx) > 0.02 || Math.abs(dy) > 0.02) {
+            double nextX = player.getX() + dx * Player.MOVE_SPEED_TILES_PER_SEC * dtSec;
+            double nextY = player.getY() + dy * Player.MOVE_SPEED_TILES_PER_SEC * dtSec;
+            if (map.isWalkable(nextX, player.getY())) {
+                player.setPosition(nextX, player.getY());
+            }
+            if (map.isWalkable(player.getX(), nextY)) {
+                player.setPosition(player.getX(), nextY);
+            }
+        }
+
+        if (!player.isChopping()) {
+            return;
+        }
+        Station target = map.getFacingStation(player.getX(), player.getY(), player.getFacing());
+        if (target == null || target.getType() != Station.Type.CHOPPING_BOARD) {
+            return;
+        }
+        ResourceLocker.withLock(TICK_THREAD_SLOT, target, () -> {
+            Item item = target.getItem();
+            if (item == null || !item.isChoppable()) {
+                return;
+            }
+            double nextProgress = target.getChopProgressMs() + dtMs;
+            if (nextProgress >= Station.CHOP_TIME_MS) {
+                item.setType(item.choppedResult());
+                target.setChopProgressMs(0.0);
+                player.incrementItemsChopped();
+                pendingEvents.add(buildEventJson("CHOP_DONE", player.getPlayerId(), item.getType().name(), 0));
+            } else {
+                target.setChopProgressMs(nextProgress);
+            }
+        });
+    }
+
     private void finishShift() {
-        String gameOverJson = null;
         rwLock.startWrite();
         try {
             if (!stateMonitor.isPlaying()) {
                 return;
             }
             stateMonitor.transitionTo(RoomStateMonitor.State.FINISHED);
+            // Cancel the old workers before a new shift can acquire room write access.
+            orderGeneratorThread.interrupt();
+            dishwasherThread.interrupt();
             int score = orderBoard.getScore();
             int stars = computeStars(score, durationSec);
 
@@ -599,25 +571,15 @@ public class Room {
                     statsArr.addRaw(p.toStatsJson());
                 }
             }
-            gameOverJson = new MiniJson.Obj()
+            enqueueBroadcast(new MiniJson.Obj()
                     .put("type", "GAME_OVER")
-                    .put("seq", lamportClock.tick())
                     .put("score", score)
                     .put("stars", stars)
                     .put("ordersCompleted", orderBoard.getOrdersCompleted())
                     .put("ordersExpired", orderBoard.getOrdersExpired())
-                    .putRaw("playerStats", statsArr.toString())
-                    .toString();
+                    .putRaw("playerStats", statsArr.toString()));
         } finally {
             rwLock.endWrite();
-        }
-
-        // Wake OrderGenerator & Dishwasher out of blocking semaphores so they return to waitUntilPlaying()
-        orderGeneratorThread.interrupt();
-        dishwasherThread.interrupt();
-
-        if (gameOverJson != null) {
-            enqueueBroadcast(gameOverJson);
         }
     }
 
@@ -639,51 +601,35 @@ public class Room {
     // Serialization & Broadcasting
     // =========================================================================
 
-    private String buildSnapshotJsonUnlocked(long nowMs, long timeLeftMs) {
+    // The caller holds room write access, excluding transfers between entities.
+    private MiniJson.Obj buildSnapshotUnlocked(long nowMs, long timeLeftMs) {
         MiniJson.Arr playersArr = new MiniJson.Arr();
-        for (Player p : seats) {
-            if (p != null) {
-                p.getLock().requestCS(TICK_THREAD_SLOT);
-                try {
-                    playersArr.addRaw(p.toSnapshotJson());
-                } finally {
-                    p.getLock().releaseCS(TICK_THREAD_SLOT);
-                }
+        for (Player player : seats) {
+            if (player != null) {
+                playersArr.addRaw(player.toSnapshotJson());
             }
         }
 
         MiniJson.Arr stationItemsArr = new MiniJson.Arr();
-        for (Station s : map.getUniqueStations()) {
-            if (!s.canHoldItems()) {
-                continue;
-            }
-            s.getLock().requestCS(TICK_THREAD_SLOT);
-            try {
-                String dyn = s.toDynamicJson();
-                if (dyn != null) {
-                    stationItemsArr.addRaw(dyn);
+        for (Station station : map.getUniqueStations()) {
+            if (station.canHoldItems()) {
+                String item = station.toDynamicJson();
+                if (item != null) {
+                    stationItemsArr.addRaw(item);
                 }
-            } finally {
-                s.getLock().releaseCS(TICK_THREAD_SLOT);
             }
         }
 
-        return new MiniJson.Obj()
+        MiniJson.Obj snapshot = new MiniJson.Obj()
                 .put("type", "STATE_SNAPSHOT")
-                .put("seq", lamportClock.tick())
                 .put("timeLeftMs", timeLeftMs)
-                .put("score", orderBoard.getScore())
-                .put("combo", orderBoard.getCombo())
-                .put("cleanPlates", platePool.getCleanPlates())
-                .put("washingPlates", platePool.getWashingPlates())
                 .putRaw("players", playersArr.toString())
-                .putRaw("stationItems", stationItemsArr.toString())
-                .putRaw("orders", orderBoard.activeOrdersJson(nowMs))
-                .toString();
+                .putRaw("stationItems", stationItemsArr.toString());
+        orderBoard.appendSnapshot(snapshot, nowMs, () -> platePool.appendSnapshot(snapshot));
+        return snapshot;
     }
 
     public void broadcastLobbyState() {
-        String lobbyJson;
         rwLock.startRead();
         try {
             MiniJson.Arr playersArr = new MiniJson.Arr();
@@ -692,46 +638,49 @@ public class Room {
                     playersArr.addRaw(p.toLobbyJson());
                 }
             }
-            lobbyJson = new MiniJson.Obj()
+            enqueueBroadcast(new MiniJson.Obj()
                     .put("type", "LOBBY_STATE")
-                    .put("seq", lamportClock.tick())
                     .put("roomCode", roomCode)
                     .put("hostId", hostPlayerId == null ? "" : hostPlayerId)
                     .put("state", stateMonitor.getState().name())
                     .put("durationSec", durationSec)
-                    .putRaw("players", playersArr.toString())
-                    .toString();
+                    .putRaw("players", playersArr.toString()));
         } finally {
             rwLock.endRead();
         }
-        enqueueBroadcast(lobbyJson);
     }
 
     public void emitEvent(String eventName, String actorId, String detail, int pointsDelta) {
-        enqueueBroadcast(buildEventJson(eventName, actorId, detail, pointsDelta));
+        rwLock.startRead();
+        try {
+            if (stateMonitor.isPlaying() && !Thread.currentThread().isInterrupted()) {
+                enqueueBroadcast(buildEventJson(eventName, actorId, detail, pointsDelta));
+            }
+        } finally {
+            rwLock.endRead();
+        }
     }
 
-    private String buildEventJson(String eventName, String actorId, String detail, int pointsDelta) {
+    private MiniJson.Obj buildEventJson(String eventName, String actorId, String detail, int pointsDelta) {
         MiniJson.Obj obj = new MiniJson.Obj()
                 .put("type", "GAME_EVENT")
-                .put("seq", lamportClock.tick())
                 .put("event", eventName)
                 .put("detail", detail == null ? "" : detail)
                 .put("pointsDelta", pointsDelta);
         if (actorId != null) {
             obj.put("actorId", actorId);
         }
-        return obj.toString();
+        return obj;
     }
 
-    public void enqueueBroadcast(String jsonLine) {
-        // Non-blocking tryDeposit prevents a stalled consumer from ever blocking gameplay threads
-        broadcastQueue.tryDeposit(jsonLine);
+    private void enqueueBroadcast(MiniJson.Obj message) {
+        // A full queue drops this message. Producers do not wait for socket I/O.
+        broadcastQueue.tryDeposit(message);
     }
 
-    public List<ClientConnection> snapshotConnections() {
+    public List<ClientConnection> snapshotConnections() throws InterruptedException {
         List<ClientConnection> list = new ArrayList<>(MAX_PLAYERS);
-        rwLock.startRead();
+        rwLock.startReadInterruptibly();
         try {
             for (Player p : seats) {
                 if (p != null) {
@@ -807,7 +756,7 @@ public class Room {
         return platePool;
     }
 
-    public BoundedBuffer<String> getBroadcastQueue() {
+    public BoundedBuffer<MiniJson.Obj> getBroadcastQueue() {
         return broadcastQueue;
     }
 

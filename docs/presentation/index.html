@@ -1673,14 +1673,14 @@ writer = <span class="kw">new</span> <span class="ty">BufferedWriter</span>(<spa
               <td><strong>C7</strong></td>
               <td>20 Hz Broadcast Fan-Out</td>
               <td>Slow socket stalls sim / torn JSON</td>
-              <td><code>BoundedBuffer&lt;String&gt;(64)</code> + one write per JSON line</td>
+              <td><code>BoundedBuffer(64)</code> + one write per JSON line</td>
               <td><code>lecture3</code> p.15–20</td>
             </tr>
             <tr>
               <td><strong>C8</strong></td>
               <td>World Snapshot vs. Mutations</td>
-              <td>Torn reads / writer starvation</td>
-              <td>Writer-fair <code>ReadersWritersLock</code></td>
+              <td>Torn reads / starvation</td>
+              <td>FIFO <code>ReadersWritersLock</code></td>
               <td><code>lecture3</code> p.21–24</td>
             </tr>
             <tr>
@@ -1701,7 +1701,7 @@ writer = <span class="kw">new</span> <span class="ty">BufferedWriter</span>(<spa
         </table>
         <div style="margin-top:12px;display:flex;gap:12px;align-items:center;font-size:12.5px;color:var(--ink-soft);">
           <span class="tag ochre">Also Implemented &amp; Stress-Tested</span>
-          <span><code>PetersonLock</code> (2-thread software mutex), <code>TestAndSet</code> / <code>HWMutex</code> (mutual-exclusion demo), <code>ListQueue&lt;T&gt;</code> (Java Monitor queue), and <code>LamportClock</code> (<code>lecture5-2</code> / <code>lecture10</code> monotonic snapshot ordering).</span>
+          <span><code>PetersonLock</code> (2-thread software mutex), <code>TestAndSet</code> / <code>HWMutex</code> (FIFO mutual-exclusion demo), <code>ListQueue&lt;T&gt;</code> (Java Monitor queue), and <code>LamportClock</code> (<code>lecture5-2</code> / <code>lecture10</code> broadcast sequence numbers).</span>
         </div>
       </div>
       <div class="slide-foot">
@@ -1711,7 +1711,7 @@ writer = <span class="kw">new</span> <span class="ty">BufferedWriter</span>(<spa
     </section>
 
     <!-- ==================== SLIDE 08: BAKERY LOCK ==================== -->
-    <section class="slide" data-title="Contested Stations: Lamport's BakeryLock" data-notes="Walk through BakeryLock.java line-by-line. Highlight two deep details Prof. Alper Şen will appreciate: (1) Why Bakery is a natural fit here (fixed bounded N=6 threads per room avoids Bakery's dynamic thread weakness while giving FIFO starvation-freedom), and (2) How we handled the Java Memory Model without java.util.concurrent.atomic by wrapping array slots in VolatileBool/VolatileInt objects.">
+    <section class="slide" data-title="Contested Stations: Lamport's BakeryLock" data-notes="Bakery uses bounded thread slots and volatile holders. Immutable ticket digits preserve ordering across integer boundaries. Waiting is ordered by ticket and slot ID.">
       <div class="slide-top">
         <span class="kicker"><span class="dot"></span>04 / CODE DEEP DIVE — SCENARIO C2</span>
         <span class="slide-ref">CMPE 436 LECTURE 2 (SLIDES 31–33) · MUTUAL EXCLUSION</span>
@@ -1722,34 +1722,38 @@ writer = <span class="kw">new</span> <span class="ty">BufferedWriter</span>(<spa
           <div class="code-panel">
             <div class="code-head">
               <span>server/.../concurrency/BakeryLock.java</span>
-              <span class="lang java">Java · N-Thread Software Mutex</span>
+              <span class="lang java">Java · Bakery protocol excerpt</span>
             </div>
-<pre class="compact"><span class="kw">private static final class</span> <span class="ty">VolatileBool</span> { <span class="kw">volatile boolean</span> value; }
-<span class="kw">private static final class</span> <span class="ty">VolatileInt</span>  { <span class="kw">volatile int</span> value; }
+<pre class="tiny"><span class="kw">private static final class</span> <span class="ty">TicketSlot</span> {
+  <span class="kw">volatile int</span>[] value; <span class="cm">// Immutable digits, null when idle</span>
+}
 
 <span class="kw">public void</span> <span class="fn">requestCS</span>(<span class="kw">int</span> pid) {
-  <span class="cm">// Step 1: Doorway — take ticket &gt; all visible tickets</span>
-<span class="hl">  choosing[pid].value = <span class="kw">true</span>;</span>
-  <span class="kw">int</span> max = <span class="num">0</span>;
-  <span class="kw">for</span> (<span class="kw">int</span> j = <span class="num">0</span>; j &lt; numThreads; j++)
-    max = <span class="ty">Math</span>.<span class="fn">max</span>(max, number[j].value);
-<span class="hl">  number[pid].value = <span class="num">1</span> + max;</span>
+  choosing[pid].value = <span class="kw">true</span>;
+  <span class="kw">int</span>[] max = <span class="kw">null</span>;
+  <span class="kw">for</span> (<span class="kw">int</span> j = <span class="num">0</span>; j &lt; numThreads; j++) {
+    <span class="kw">int</span>[] ticket = number[j].value;
+    <span class="kw">if</span> (ticket != <span class="kw">null</span> &amp;&amp; (max == <span class="kw">null</span> || <span class="fn">compareTickets</span>(ticket, max) &gt; <span class="num">0</span>))
+      max = ticket;
+  }
+<span class="hl">  <span class="kw">int</span>[] own = <span class="fn">nextTicket</span>(max); <span class="cm">// Carry to another digit when needed</span></span>
+  number[pid].value = own;
   choosing[pid].value = <span class="kw">false</span>;
 
-  <span class="cm">// Step 2: Wait for every j with smaller (number[j], j)</span>
   <span class="kw">for</span> (<span class="kw">int</span> j = <span class="num">0</span>; j &lt; numThreads; j++) {
     <span class="kw">if</span> (j == pid) <span class="kw">continue</span>;
     <span class="kw">while</span> (choosing[j].value) <span class="ty">Thread</span>.<span class="fn">yield</span>();
     <span class="kw">while</span> (<span class="kw">true</span>) {
-      <span class="kw">int</span> numJ = number[j].value, numP = number[pid].value;
-<span class="hl-teal">      <span class="kw">if</span> (numJ != <span class="num">0</span> &amp;&amp; (numJ &lt; numP || (numJ == numP &amp;&amp; j &lt; pid)))</span>
-        <span class="ty">Thread</span>.<span class="fn">yield</span>();
-      <span class="kw">else break</span>;
+      <span class="kw">int</span>[] other = number[j].value;
+      <span class="kw">if</span> (other == <span class="kw">null</span>) <span class="kw">break</span>;
+      <span class="kw">int</span> order = <span class="fn">compareTickets</span>(other, own);
+      <span class="kw">if</span> (order &gt; <span class="num">0</span> || (order == <span class="num">0</span> &amp;&amp; j &gt; pid)) <span class="kw">break</span>;
+      <span class="ty">Thread</span>.<span class="fn">yield</span>();
     }
   }
 }
 
-<span class="kw">public void</span> <span class="fn">releaseCS</span>(<span class="kw">int</span> pid) { number[pid].value = <span class="num">0</span>; }</pre>
+<span class="kw">public void</span> <span class="fn">releaseCS</span>(<span class="kw">int</span> pid) { number[pid].value = <span class="kw">null</span>; }</pre>
           </div>
 
           <div class="col" style="gap:12px;">
@@ -1764,15 +1768,15 @@ writer = <span class="kw">new</span> <span class="ty">BufferedWriter</span>(<spa
               <h3>Why Bakery Fits Undercooked</h3>
               <ul class="clean teal" style="margin-top:4px;">
                 <li><strong>Bounded slots (N = 6):</strong> Directly solves slide 38's caveat ("awkward for dynamic threads").</li>
-                <li><strong>FIFO Fairness:</strong> Strictly ordered by <code>(ticket, pid)</code> — no chef can be starved at a busy stove.</li>
-                <li><strong>Natural Ticket Reset:</strong> Once all slots release (<code>0</code>), the next ticket resets cleanly to <code>1</code>.</li>
+                <li><strong>Bounded overtaking:</strong> Completed registrations precede later arrivals. Concurrent registrations break ties by slot ID.</li>
+                <li><strong>Overflow-safe tickets:</strong> Successors carry across digits. The next ticket is <code>1</code> when every slot is idle.</li>
               </ul>
             </div>
 
             <div class="card-accent">
               <h3>Real Multi-Core JMM Engineering</h3>
               <p style="font-size:13.2px;">
-                In Java, <code>volatile int[]</code> makes only the <em>array reference</em> volatile — not its elements! Wrapping each slot in <code>VolatileInt</code>/<code>VolatileBool</code> guarantees happens-before visibility on multi-core CPUs with <strong>zero</strong> <code>j.u.c.atomic</code>.
+                Each slot publishes an immutable ticket via a volatile reference. Each choosing flag is also volatile.
               </p>
             </div>
           </div>
@@ -1819,13 +1823,15 @@ writer = <span class="kw">new</span> <span class="ty">BufferedWriter</span>(<spa
             <div class="code-panel">
               <div class="code-head">
                 <span>server/.../game/Room.java — handleInteract()</span>
-                <span class="lang java">Java · Call Site</span>
+                <span class="lang java">Java · Interaction protocol excerpt</span>
               </div>
-<pre class="tiny"><span class="kw">if</span> (station.<span class="fn">hasInteractionLock</span>()) {
-  <span class="ty">ResourceLocker</span>.<span class="fn">withOrderedLocks</span>(pid, player, station, action);
-} <span class="kw">else</span> { <span class="cm">// Ingredient crates and trash</span>
-  <span class="ty">ResourceLocker</span>.<span class="fn">withLock</span>(pid, player, action);
-}</pre>
+<pre class="tiny"><span class="ty">ResourceLocker</span>.<span class="fn">withLock</span>(pid, player, () -&gt; {
+  <span class="ty">Station</span> station = map.<span class="fn">getFacingStation</span>(
+      player.<span class="fn">getX</span>(), player.<span class="fn">getY</span>(), player.<span class="fn">getFacing</span>());
+  <span class="kw">if</span> (station != <span class="kw">null</span> &amp;&amp; station.<span class="fn">hasInteractionLock</span>())
+    <span class="ty">ResourceLocker</span>.<span class="fn">withLock</span>(pid, station, action);
+  <span class="kw">else if</span> (station != <span class="kw">null</span>) action.<span class="fn">run</span>(); <span class="cm">// Crates and trash</span>
+});</pre>
             </div>
           </div>
 
@@ -1894,7 +1900,7 @@ writer = <span class="kw">new</span> <span class="ty">BufferedWriter</span>(<spa
     </section>
 
     <!-- ==================== SLIDE 10: BOUNDED BUFFER & SEMAPHORES ==================== -->
-    <section class="slide" data-title="Producer–Consumer: Semaphores & BoundedBuffer" data-notes="Highlight the classic Bounded Buffer Attempt 2 vs Attempt 3 deadlock trap from Lecture 3 slides 17–19. Show how our CountingSemaphore uses while(value==0) wait() + notifyAll(), and how BoundedBuffer always acquires emptySlots.P() or filledSlots.P() BEFORE mutex.P(). Mention it powers our 64-frame BroadcastQueue so slow mobile TCP sockets never stall the 20 Hz GameTickThread.">
+    <section class="slide" data-title="Producer–Consumer: Semaphores & BoundedBuffer" data-notes="Highlight the classic Bounded Buffer Attempt 2 vs Attempt 3 deadlock trap from Lecture 3 slides 17–19. Show how our CountingSemaphore uses FIFO admission and waits while the head cannot take a permit, and how BoundedBuffer always acquires emptySlots.P() or filledSlots.P() BEFORE mutex.P(). Mention it powers our 64-frame BroadcastQueue so slow mobile TCP sockets never stall the 20 Hz GameTickThread.">
       <div class="slide-top">
         <span class="kicker teal"><span class="dot"></span>04 / CODE DEEP DIVE — SCENARIOS C3 &amp; C7</span>
         <span class="slide-ref">CMPE 436 LECTURE 3 (SLIDES 10–20) · PRODUCER–CONSUMER</span>
@@ -1943,13 +1949,12 @@ writer = <span class="kw">new</span> <span class="ty">BufferedWriter</span>(<spa
                 <span class="lang java">Java Monitor Basis</span>
               </div>
 <pre class="tiny"><span class="kw">public synchronized void</span> <span class="fn">P</span>() {
-<span class="hl">  <span class="kw">while</span> (value == <span class="num">0</span>) <span class="ty">Util</span>.<span class="fn">myWait</span>(<span class="kw">this</span>); <span class="cm">// while, never if!</span></span>
+<span class="hl">  waiters.<span class="fn">awaitUninterruptibly</span>(<span class="kw">this</span>, () -&gt; retired || value &gt; <span class="num">0</span>);</span>
+  <span class="kw">if</span> (retired) <span class="kw">throw new</span> <span class="ty">IllegalStateException</span>();
   value--;
 }
-<span class="kw">public synchronized void</span> <span class="fn">V</span>() {
-  value++;
-  <span class="fn">notifyAll</span>(); <span class="cm">// safer than notify() under interrupts</span>
-}</pre>
+<span class="cm">// V() returns a permit and calls notifyAll().</span>
+<span class="cm">// tryP() honors the queued waiters.</span></pre>
             </div>
 
             <div class="card-accent">
@@ -1993,7 +1998,6 @@ writer = <span class="kw">new</span> <span class="ty">BufferedWriter</span>(<spa
               </div>
 <pre class="compact"><span class="kw">public</span> <span class="ty">ServeResult</span> <span class="fn">tryCompleteOrder</span>(<span class="ty">Item</span> dish, <span class="kw">long</span> now) {
   <span class="ty">Recipe</span> target = <span class="ty">Recipe</span>.<span class="fn">matchPlate</span>(dish);
-  <span class="kw">boolean</span> freedSlot = <span class="kw">false</span>;
 
 <span class="hl">  orderMutex.<span class="fn">P</span>(); <span class="cm">// Same mutex used by expireOverdueOrders()!</span></span>
   <span class="kw">try</span> {
@@ -2001,7 +2005,7 @@ writer = <span class="kw">new</span> <span class="ty">BufferedWriter</span>(<spa
     <span class="kw">if</span> (match != <span class="kw">null</span>) {
       match.<span class="fn">markCompleted</span>();
       activeOrders.<span class="fn">remove</span>(match);
-      freedSlot = <span class="kw">true</span>;
+      emptySlots.<span class="fn">V</span>(); <span class="cm">// Return capacity to this shift</span>
       score += target.<span class="fn">getBasePoints</span>() + speedBonus + comboBonus;
       combo++;
     } <span class="kw">else</span> {
@@ -2010,7 +2014,6 @@ writer = <span class="kw">new</span> <span class="ty">BufferedWriter</span>(<spa
     }
   } <span class="kw">finally</span> { orderMutex.<span class="fn">V</span>(); }
 
-<span class="hl-teal">  <span class="kw">if</span> (freedSlot) emptySlots.<span class="fn">V</span>(); <span class="cm">// Wake OrderGenerator</span></span>
   <span class="kw">return</span> result;
 }</pre>
             </div>
@@ -2024,35 +2027,30 @@ writer = <span class="kw">new</span> <span class="ty">BufferedWriter</span>(<spa
             <div class="code-panel" style="flex:1;">
               <div class="code-head">
                 <span>server/.../game/PlatePool.java</span>
-                <span class="lang java">C5 · Finite 4 Plates</span>
+                <span class="lang java">C5 · Shift-safe protocol excerpt</span>
               </div>
-<pre class="tiny"><span class="kw">private final</span> <span class="ty">BinarySemaphore</span>   plateMutex  = <span class="kw">new</span> <span class="ty">BinarySemaphore</span>(<span class="kw">true</span>);
-<span class="kw">private</span>       <span class="ty">CountingSemaphore</span> dirtyPlates = <span class="kw">new</span> <span class="ty">CountingSemaphore</span>(<span class="num">0</span>);
+<pre class="tiny"><span class="cm">// Serving signals the current shift under plateMutex.</span>
+plateMutex.<span class="fn">P</span>();
+<span class="kw">try</span> {
+  washingPlates++;
+  dirtyPlates.<span class="fn">V</span>();
+} <span class="kw">finally</span> { plateMutex.<span class="fn">V</span>(); }
 
-<span class="cm">// Non-blocking grab so TCP thread never freezes when 0 clean</span>
-<span class="kw">public boolean</span> <span class="fn">tryTakeCleanPlate</span>() {
-  plateMutex.<span class="fn">P</span>();
-  <span class="kw">try</span> {
-    <span class="kw">if</span> (cleanPlates &lt;= <span class="num">0</span>) <span class="kw">return false</span>; <span class="cm">// → sends TOAST</span>
-    cleanPlates--; <span class="kw">return true</span>;
-  } <span class="kw">finally</span> { plateMutex.<span class="fn">V</span>(); }
+<span class="cm">// Dishwasher receives one permit before starting the wash.</span>
+<span class="ty">CountingSemaphore</span> shiftPlates = dirtyPlates;
+shiftPlates.<span class="fn">PInterruptible</span>();
+<span class="kw">try</span> {
+  <span class="ty">Thread</span>.<span class="fn">sleep</span>(ms);
+  plateMutex.<span class="fn">PInterruptible</span>();
+} <span class="kw">catch</span> (<span class="ty">InterruptedException</span> e) {
+  shiftPlates.<span class="fn">V</span>();
+  <span class="kw">throw</span> e;
 }
-
-<span class="cm">// Serving Window signals DishwasherThread (Event Ordering)</span>
-<span class="kw">public void</span> <span class="fn">submitDirtyPlate</span>() {
-  plateMutex.<span class="fn">P</span>();
-  <span class="kw">try</span> { washingPlates++; } <span class="kw">finally</span> { plateMutex.<span class="fn">V</span>(); }
-<span class="hl-teal">  dirtyPlates.<span class="fn">V</span>(); <span class="cm">// Wakes sleeping DishwasherThread</span></span>
-}
-
-<span class="cm">// Executed ONLY by DishwasherThread (holding 0 other locks)</span>
-<span class="kw">public void</span> <span class="fn">washOnePlateBlocking</span>(<span class="kw">long</span> ms) <span class="kw">throws</span> <span class="ty">InterruptedException</span> {
-<span class="hl">  dirtyPlates.<span class="fn">PInterruptible</span>(); <span class="cm">// 0% CPU until dirty plate</span></span>
-  <span class="ty">Thread</span>.<span class="fn">sleep</span>(ms);             <span class="cm">// 4000ms wash cycle</span>
-  plateMutex.<span class="fn">P</span>();
-  <span class="kw">try</span> { washingPlates--; cleanPlates++; }
-  <span class="kw">finally</span> { plateMutex.<span class="fn">V</span>(); }
-}</pre>
+<span class="kw">try</span> {
+<span class="hl">  <span class="kw">if</span> (shiftPlates != dirtyPlates) <span class="kw">throw new</span> <span class="ty">InterruptedException</span>();</span>
+  washingPlates--;
+  cleanPlates++;
+} <span class="kw">finally</span> { plateMutex.<span class="fn">V</span>(); }</pre>
             </div>
             <div class="card-muted" style="padding:10px 13px;font-size:12.6px;">
               <strong>Conservation Invariant:</strong> <code>dispenser + inHands/counters + washing == 4</code> always.
@@ -2067,29 +2065,23 @@ writer = <span class="kw">new</span> <span class="ty">BufferedWriter</span>(<spa
     </section>
 
     <!-- ==================== SLIDE 12: READERS-WRITERS & MONITORS ==================== -->
-    <section class="slide" data-title="ReadersWritersLock, RoomStateMonitor & LamportClock" data-notes="Explain how we prevent writer starvation in ReadersWritersLock (explicitly addressing lecture3 slides 23-24 by making incoming readers wait when waitingWriters > 0), how RoomStateMonitor uses Mesa-style while() wait + notifyAll() to coordinate worker lifecycles without busy-waiting, and how LamportClock stamps every broadcast snapshot.">
+    <section class="slide" data-title="ReadersWritersLock, RoomStateMonitor & LamportClock" data-notes="The FIFO monitor admits readers and writers in queue order. Adjacent readers can share access. The broadcaster takes an interruptible read and assigns sequence numbers after dequeue.">
       <div class="slide-top">
         <span class="kicker teal"><span class="dot"></span>04 / CODE DEEP DIVE — SCENARIOS C8 &amp; C9</span>
         <span class="slide-ref">READERS–WRITERS · MESA MONITORS · LAMPORT LOGICAL CLOCK</span>
       </div>
       <div class="slide-body">
-        <h2>Writer-Fair <code>ReadersWritersLock</code>, Monitors &amp; Logical Clocks</h2>
+        <h2>FIFO <code>ReadersWritersLock</code>, Monitors &amp; Logical Clocks</h2>
         <div class="grid-2" style="gap:18px;">
           <!-- Left: ReadersWritersLock -->
           <div class="col" style="gap:10px;">
             <div class="code-panel" style="flex:1;">
               <div class="code-head">
                 <span>server/.../concurrency/ReadersWritersLock.java</span>
-                <span class="lang java">C8 · Writer-Fair Monitor</span>
+                <span class="lang java">C8 · FIFO Monitor</span>
               </div>
-<pre class="tiny"><span class="kw">private int</span>     activeReaders  = <span class="num">0</span>;
-<span class="kw">private boolean</span> activeWriter   = <span class="kw">false</span>;
-<span class="kw">private int</span>     waitingWriters = <span class="num">0</span>;
-
-<span class="kw">public synchronized void</span> <span class="fn">startRead</span>() {
-  <span class="cm">// Fixes lecture3 p.23–24 writer starvation flaw!</span>
-<span class="hl">  <span class="kw">while</span> (activeWriter || waitingWriters &gt; <span class="num">0</span>)</span>
-    <span class="ty">Util</span>.<span class="fn">myWait</span>(<span class="kw">this</span>);
+<pre class="tiny"><span class="kw">public synchronized void</span> <span class="fn">startRead</span>() {
+<span class="hl">  waiters.<span class="fn">awaitUninterruptibly</span>(<span class="kw">this</span>, () -&gt; !activeWriter);</span>
   activeReaders++;
 }
 
@@ -2099,18 +2091,19 @@ writer = <span class="kw">new</span> <span class="ty">BufferedWriter</span>(<spa
 }
 
 <span class="kw">public synchronized void</span> <span class="fn">startWrite</span>() {
-  waitingWriters++;
-  <span class="kw">try</span> {
-    <span class="kw">while</span> (activeWriter || activeReaders &gt; <span class="num">0</span>)
-      <span class="ty">Util</span>.<span class="fn">myWait</span>(<span class="kw">this</span>);
-    activeWriter = <span class="kw">true</span>;
-  } <span class="kw">finally</span> { waitingWriters--; }
+<span class="hl">  waiters.<span class="fn">awaitUninterruptibly</span>(<span class="kw">this</span>, () -&gt; !activeWriter &amp;&amp; activeReaders == <span class="num">0</span>);</span>
+  activeWriter = <span class="kw">true</span>;
 }
 
-<span class="kw">public synchronized void</span> <span class="fn">endWrite</span>() { activeWriter = <span class="kw">false</span>; <span class="fn">notifyAll</span>(); }</pre>
+<span class="kw">public synchronized void</span> <span class="fn">endWrite</span>() {
+  activeWriter = <span class="kw">false</span>;
+  <span class="fn">notifyAll</span>();
+}
+
+<span class="cm">// The broadcaster uses startReadInterruptibly() during shutdown.</span></pre>
             </div>
             <div class="card-muted" style="padding:9px 13px;font-size:12.5px;">
-              Concurrent 20 Hz snapshot reads &amp; moves run in parallel; structural joins/leaves/resets take exclusive write lock without starving.
+              Adjacent readers can share access. Snapshots and lifecycle changes take exclusive access. Cancellation removes the waiting request.
             </div>
           </div>
 
@@ -2153,7 +2146,7 @@ writer = <span class="kw">new</span> <span class="ty">BufferedWriter</span>(<spa
             </div>
 
             <div class="card-muted" style="padding:9px 13px;font-size:12.5px;">
-              Every <code>STATE_SNAPSHOT</code> &amp; <code>GAME_EVENT</code> carries a strictly monotonic Lamport <code>seq</code> for total causal ordering.
+              The broadcaster assigns <code>seq</code> after dequeue, so clients see room broadcasts in increasing sequence order.
             </div>
           </div>
         </div>
@@ -2165,13 +2158,13 @@ writer = <span class="kw">new</span> <span class="ty">BufferedWriter</span>(<spa
     </section>
 
     <!-- ==================== SLIDE 13: GLOBAL LOCK HIERARCHY PROOF ==================== -->
-    <section class="slide" data-title="Global Lock Hierarchy (Deadlock-Freedom Proof)" data-notes="Present our formal system-wide deadlock-freedom argument. Even if every individual class is thread-safe, nesting locks carelessly across layers can deadlock. Our server enforces a strict 6-level partial order (DAG) plus the Critical Non-Blocking Rule: blocking condition semaphores are never called while holding any other lock.">
+    <section class="slide" data-title="Lock Hierarchy and Circular Wait" data-notes="Explain why ascending application locks prevent circular wait. Even if every individual class is thread-safe, nesting locks carelessly across layers can deadlock. Our server enforces a strict 6-level partial order (DAG) plus the Critical Non-Blocking Rule: blocking condition semaphores are never called while holding any other lock.">
       <div class="slide-top">
         <span class="kicker ochre"><span class="dot"></span>05 / FORMAL SAFETY PROOF</span>
-        <span class="slide-ref">SYSTEM-WIDE DEADLOCK FREEDOM · ACYCLIC LOCK GRAPH</span>
+        <span class="slide-ref">ACYCLIC APPLICATION LOCK GRAPH</span>
       </div>
       <div class="slide-body">
-        <h2>Global Lock Hierarchy — Proving Zero Deadlocks</h2>
+        <h2>Lock Hierarchy — Preventing Circular Wait</h2>
         <div class="grid-60-40">
           <!-- 6-Level Hierarchy SVG -->
           <div class="card" style="padding:14px 18px;display:flex;align-items:center;justify-content:center;">
@@ -2191,7 +2184,7 @@ writer = <span class="kw">new</span> <span class="ty">BufferedWriter</span>(<spa
               <rect x="30" y="96" width="76" height="34" rx="4" fill="#2D4A6E"/>
               <text x="68" y="118" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="12" font-weight="700" fill="#FFFFFF">LEVEL 1</text>
               <text x="122" y="110" font-family="JetBrains Mono, monospace" font-size="13" font-weight="700" fill="#14161A">Room.rwLock &amp; Room.stateMonitor</text>
-              <text x="122" y="128" font-size="11.5" fill="#4A4F5A">ReadersWritersLock (shared for actions/snapshots, exclusive for lifecycle)</text>
+              <text x="122" y="128" font-size="11.5" fill="#4A4F5A">FIFO room lock · Shared actions, exclusive snapshots and lifecycle</text>
 
               <line x1="325" y1="140" x2="325" y2="158" stroke="#767B86" stroke-width="1.6"/>
               <polygon points="320,154 330,154 325,161" fill="#767B86"/>
@@ -2221,7 +2214,7 @@ writer = <span class="kw">new</span> <span class="ty">BufferedWriter</span>(<spa
               <rect x="30" y="328" width="76" height="34" rx="4" fill="#B57A00"/>
               <text x="68" y="350" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="12" font-weight="700" fill="#FFFFFF">LEVEL 4</text>
               <text x="122" y="342" font-family="JetBrains Mono, monospace" font-size="13" font-weight="700" fill="#14161A">PlatePool.plateMutex</text>
-              <text x="122" y="360" font-size="11.5" fill="#4A4F5A">BinarySemaphore — non-blocking plate count update; signals dirtyPlates.V() after</text>
+              <text x="122" y="360" font-size="11.5" fill="#4A4F5A">BinarySemaphore · Count and signal the same shift under one lock</text>
 
               <line x1="325" y1="372" x2="325" y2="390" stroke="#767B86" stroke-width="1.6"/>
               <polygon points="320,386 330,386 325,393" fill="#767B86"/>
@@ -2231,7 +2224,7 @@ writer = <span class="kw">new</span> <span class="ty">BufferedWriter</span>(<spa
               <rect x="30" y="407" width="76" height="34" rx="4" fill="#14161A"/>
               <text x="68" y="429" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="12" font-weight="700" fill="#FFFFFF">LEVEL 5</text>
               <text x="122" y="420" font-family="JetBrains Mono, monospace" font-size="13" font-weight="700" fill="#14161A">BroadcastQueue.mutex</text>
-              <text x="122" y="439" font-size="11.5" fill="#4A4F5A">Leaf lock acquired after gameplay locks release</text>
+              <text x="122" y="439" font-size="11.5" fill="#4A4F5A">Leaf lock for queue access · Socket writes follow dequeue</text>
             </svg>
           </div>
 
@@ -2240,7 +2233,7 @@ writer = <span class="kw">new</span> <span class="ty">BufferedWriter</span>(<spa
             <div class="card-accent">
               <h3>Rule 1: Strict Ascending Level</h3>
               <p style="font-size:13.5px;">
-                A thread holding a lock at Level <code>k</code> may <strong>only</strong> acquire a lock at Level <code>&gt; k</code> (or strictly higher <code>resourceId</code> within Level 2). No downward edges exist anywhere in the codebase.
+                A thread holding a lock at Level <code>k</code> may <strong>only</strong> acquire a lock at Level <code>&gt; k</code> (or strictly higher <code>resourceId</code> within Level 2). Every ordered acquisition follows an ascending edge.
               </p>
             </div>
 
@@ -2257,9 +2250,9 @@ writer = <span class="kw">new</span> <span class="ty">BufferedWriter</span>(<spa
             </div>
 
             <div class="card-accent ochre">
-              <h3>Rule 3: Non-Blocking Player Threads</h3>
+              <h3>Rule 3: Player Handler Waits</h3>
               <p style="font-size:13.5px;">
-                <code>ClientHandlerThread</code>s never block on condition semaphores; they execute bounded critical sections and return immediately — keeping gameplay responsive under contention.
+                Player handlers check capacity without waiting for a resource to become available. They can wait for locks and socket writes.
               </p>
             </div>
           </div>
@@ -2279,7 +2272,7 @@ writer = <span class="kw">new</span> <span class="ty">BufferedWriter</span>(<spa
       </div>
       <div class="slide-body" style="gap:14px;">
         <div style="display:flex;align-items:baseline;justify-content:space-between;">
-          <h2 style="margin-bottom:0;">Verified by 6 Automated Concurrency &amp; Load Suites</h2>
+          <h2 style="margin-bottom:0;">Seven Automated Concurrency &amp; Load Test Suites</h2>
           <span class="tag teal" style="font-size:12px;">grep -rn "java.util.concurrent" src/ → 0 MATCHES</span>
         </div>
 
@@ -2313,7 +2306,7 @@ writer = <span class="kw">new</span> <span class="ty">BufferedWriter</span>(<spa
             </div>
             <div class="test-metric">24,000 writes · 6R/3W</div>
             <div class="test-desc">
-              Verified true reader parallelism (<code>maxConcurrentReaders ≥ 4</code>), zero torn multi-field reads, and zero writer starvation under continuous read pressure.
+              Observed concurrent readers and zero torn reads. A targeted FIFO test checks reader and writer admission.
             </div>
           </div>
 
@@ -2359,7 +2352,8 @@ writer = <span class="kw">new</span> <span class="ty">BufferedWriter</span>(<spa
 <pre class="tiny">$ cd server &amp;&amp; make test
 Checking CMPE 436 hard constraints (zero java.util.concurrent.*)... OK: Zero java.util.concurrent imports found.
 [PASS] MutexStressTest  [PASS] BoundedBufferStressTest  [PASS] ReadersWritersStressTest
-[PASS] DuplicateOrderRaceTest  [PASS] StationContentionTest  [PASS] TcpLoadTest  — ALL 6 SUITES PASSED</pre>
+[PASS] DuplicateOrderRaceTest  [PASS] StationContentionTest  [PASS] TcpLoadTest
+[PASS] ConcurrencyGuaranteesTest  — ALL 7 SUITES PASSED</pre>
         </div>
       </div>
       <div class="slide-foot">
@@ -2416,7 +2410,7 @@ Checking CMPE 436 hard constraints (zero java.util.concurrent.*)... OK: Zero jav
           </div>
 <pre class="compact">$ java -jar server/dist/undercooked-server.jar <span class="num">6789</span> --log-concurrency
 <span class="cm">[ROOM_MONITOR] State transition WAITING -&gt; PLAYING (notifyAll)</span>
-<span class="cm">[BAKERY]       Slot 0 requesting ordered locks Player#0 -&gt; Station#14 (STOVE)</span>
+<span class="cm">[BAKERY]       Slot 0 holds Player#0 and requests Station#14 (STOVE)</span>
 <span class="cm">[ORDER_BOARD]  Atomic complete Order#3 (BURGER) +80 pts</span>
 <span class="cm">[PLATE_POOL]   Dirty plate submitted -&gt; dirtyPlates.V() (washing=1)</span></pre>
         </div>

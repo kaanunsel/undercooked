@@ -162,7 +162,7 @@ Every message is a compact single-line UTF-8 JSON object terminated by `\n` over
 | `ROOM_LIST` | `rooms: [{code, players, maxPlayers, state}]` | Open rooms snapshot |
 | `LOBBY_STATE` | `roomCode`, `hostId`, `state`, `durationSec`, `players: [{id, slot, name, ready}]` | Lobby updates |
 | `GAME_START` | `roomCode`, `gridW`, `gridH`, `stations: [...]`, `durationSec` | Static kitchen map + shift start |
-| `STATE_SNAPSHOT` | `seq` (Lamport clock), `timeLeftMs`, `score`, `combo`, `cleanPlates`, `washingPlates`, `players: [...]`, `stationItems: [...]`, `orders: [...]` | Authoritative 20 Hz world snapshot |
+| `STATE_SNAPSHOT` | `seq` (room broadcast sequence, assigned at dequeue), `timeLeftMs`, `score`, `combo`, `cleanPlates`, `washingPlates`, `players: [...]`, `stationItems: [...]`, `orders: [...]` | Authoritative 20 Hz world snapshot |
 | `GAME_EVENT` | `seq`, `event` (`ORDER_COMPLETE`, `ORDER_EXPIRED`, `WRONG_DISH`, `CHOP_DONE`, `PATTY_COOKED`, `PATTY_BURNT`, `PLATE_RETURNED`, `TOAST`), `actorId`, `detail`, `pointsDelta` | Sound/visual feedback triggers |
 | `GAME_OVER` | `score`, `stars`, `ordersCompleted`, `ordersExpired`, `playerStats: [...]` | End-of-shift summary |
 | `ERROR` | `code`, `message` | Validation or room error |

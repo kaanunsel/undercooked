@@ -3,9 +3,9 @@ package undercooked.tests;
 import undercooked.concurrency.ReadersWritersLock;
 
 /**
- * Stress test for writer-fair ReadersWritersLock:
+ * Stress test for FIFO ReadersWritersLock:
  * Verifies zero torn reads, zero read-write/write-write conflicts,
- * concurrent reader parallelism, and absence of writer starvation.
+ * concurrent reader access, and completion of all test writers.
  */
 public final class ReadersWritersStressTest {
 
