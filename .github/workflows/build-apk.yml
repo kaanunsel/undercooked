@@ -21,11 +21,13 @@ jobs:
         with:
           node-version: 22
 
-      - name: Setup Java 21
+      - name: Setup Java 17 and 21
         uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: 21
+          java-version: |
+            17
+            21
 
       - name: Setup Gradle cache
         uses: gradle/actions/setup-gradle@v4
@@ -44,7 +46,23 @@ jobs:
 
       - name: Install mobile dependencies
         working-directory: mobile
-        run: npm install --legacy-peer-deps
+        run: npm ci --legacy-peer-deps
+
+      - name: Use the runner JDK for the React Native Gradle plugin
+        working-directory: mobile
+        run: |
+          # React Native compiles its Gradle plugin with JDK 17. CI installs it
+          # above, so the included build can skip the Foojay download resolver.
+          python3 - <<'PY'
+          from pathlib import Path
+
+          settings = Path("node_modules/@react-native/gradle-plugin/settings.gradle.kts")
+          declaration = 'plugins { id("org.gradle.toolchains.foojay-resolver-convention").version("1.0.0") }\n'
+          original = settings.read_text()
+          if declaration not in original:
+              raise SystemExit("React Native changed its Foojay declaration. Review the CI toolchain setup.")
+          settings.write_text(original.replace(declaration, "", 1))
+          PY
 
       - name: Type-check TypeScript
         working-directory: mobile
@@ -54,7 +72,9 @@ jobs:
         working-directory: mobile/android
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon
+          ./gradlew assembleRelease --no-daemon \
+            -PreactNativeArchitectures=arm64-v8a \
+            -Porg.gradle.java.installations.fromEnv=JAVA_HOME_17_X64
 
       - name: Upload Undercooked APK artifact
         uses: actions/upload-artifact@v4
