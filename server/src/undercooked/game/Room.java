@@ -289,7 +289,8 @@ public class Room {
     /**
      * Handles primary GRAB / DROP / PLATE / SERVE action using:
      * - Level 1: ReadersWritersLock.startRead()
-     * - Level 2: ResourceLocker.withOrderedLocks(slot, player, station) (BakeryLock, ascending resourceId)
+     * - Level 2: Player BakeryLock for crates and trash. Other interactions acquire
+     *   the player and station BakeryLocks in ascending resourceId order.
      * - Level 3: OrderBoard atomic transaction (when serving)
      * - Level 4: PlatePool (when grabbing/returning/submitting plates)
      * - Level 5: BroadcastQueue (outside all gameplay locks!)
@@ -312,13 +313,15 @@ public class Room {
                 return;
             }
 
-            ConcurrencyLogger.log("BAKERY",
-                    "Slot " + pid + " requesting ordered locks Player#" + player.getResourceId()
-                            + " -> Station#" + station.getResourceId() + " (" + station.getType() + ")");
-
-            ResourceLocker.withOrderedLocks(pid, player, station, () -> {
-                performInteractionLocked(player, station, pendingEvents);
-            });
+            Runnable action = () -> performInteractionLocked(player, station, pendingEvents);
+            if (station.hasInteractionLock()) {
+                ConcurrencyLogger.log("BAKERY",
+                        "Slot " + pid + " requesting ordered locks Player#" + player.getResourceId()
+                                + " -> Station#" + station.getResourceId() + " (" + station.getType() + ")");
+                ResourceLocker.withOrderedLocks(pid, player, station, action);
+            } else {
+                ResourceLocker.withLock(pid, player, action);
+            }
         } finally {
             rwLock.endRead();
         }

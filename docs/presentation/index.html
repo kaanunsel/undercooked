@@ -1313,7 +1313,7 @@
               <!-- Shared State Row -->
               <rect x="36" y="283" width="146" height="70" rx="4" fill="#FFFFFF" stroke="#DDD7CB"/>
               <text x="44" y="301" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700" fill="#14161A">KitchenMap 12×8</text>
-              <text x="44" y="317" font-size="10" fill="#575B66">Per-Station BakeryLock</text>
+              <text x="44" y="317" font-size="10" fill="#575B66">BakeryLock as needed</text>
               <text x="44" y="331" font-size="10" fill="#575B66">Ordered resourceId</text>
               <text x="44" y="345" font-family="JetBrains Mono, monospace" font-size="8.6" fill="#D94E3B">Player 0..3 &lt; Stn 10..49</text>
 
@@ -1564,7 +1564,7 @@ writer = <span class="kw">new</span> <span class="ty">BufferedWriter</span>(<spa
               <span class="slot-num terracotta">PID 0..3</span>
               <div style="font-size:13px;">
                 <strong>ClientHandlerThread (×1..4)</strong>
-                <div style="font-size:12px;color:var(--ink-muted);">Reads TCP commands, locks Player + Station, serves orders</div>
+                <div style="font-size:12px;color:var(--ink-muted);">Reads TCP commands, locks players and shared stations, serves orders</div>
               </div>
             </div>
 
@@ -1785,7 +1785,7 @@ writer = <span class="kw">new</span> <span class="ty">BufferedWriter</span>(<spa
     </section>
 
     <!-- ==================== SLIDE 09: DEADLOCK PREVENTION ==================== -->
-    <section class="slide" data-title="Deadlock Prevention: ResourceLocker" data-notes="Explain Scenario C6: whenever a chef interacts with a station (grabbing, dropping, plating, or swapping), we mutate BOTH the Player object and the Station object atomically. To prevent Circular Wait deadlocks, every lockable object has an immutable integer resourceId, and ResourceLocker strictly acquires the smaller ID first.">
+    <section class="slide" data-title="Deadlock Prevention: ResourceLocker" data-notes="Explain Scenario C6. Moving items between a chef and a station uses both locks in ascending resourceId order. Ingredient crates and trash only affect the player's held item, so their interactions use the player lock alone.">
       <div class="slide-top">
         <span class="kicker ochre"><span class="dot"></span>04 / CODE DEEP DIVE — SCENARIO C6</span>
         <span class="slide-ref">CMPE 436 LECTURE 4-1 (SLIDES 9, 15) · BREAKING CIRCULAR WAIT</span>
@@ -1821,9 +1821,11 @@ writer = <span class="kw">new</span> <span class="ty">BufferedWriter</span>(<spa
                 <span>server/.../game/Room.java — handleInteract()</span>
                 <span class="lang java">Java · Call Site</span>
               </div>
-<pre class="tiny"><span class="ty">ResourceLocker</span>.<span class="fn">withOrderedLocks</span>(pid, player, station, () -&gt; {
-  <span class="fn">performInteractionLocked</span>(player, station, pendingEvents); <span class="cm">// atomic hand ↔ station</span>
-});</pre>
+<pre class="tiny"><span class="kw">if</span> (station.<span class="fn">hasInteractionLock</span>()) {
+  <span class="ty">ResourceLocker</span>.<span class="fn">withOrderedLocks</span>(pid, player, station, action);
+} <span class="kw">else</span> { <span class="cm">// Ingredient crates and trash</span>
+  <span class="ty">ResourceLocker</span>.<span class="fn">withLock</span>(pid, player, action);
+}</pre>
             </div>
           </div>
 
@@ -2199,7 +2201,7 @@ writer = <span class="kw">new</span> <span class="ty">BufferedWriter</span>(<spa
               <rect x="30" y="174" width="76" height="34" rx="4" fill="#D94E3B"/>
               <text x="68" y="196" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="12" font-weight="700" fill="#FFFFFF">LEVEL 2</text>
               <text x="122" y="186" font-family="JetBrains Mono, monospace" font-size="13" font-weight="700" fill="#A83222">Entity Locks: Player (0..3) → Station (10..49)</text>
-              <text x="122" y="206" font-size="11.5" fill="#4A4F5A">Per-entity BakeryLock(6) · Multi-lock strictly ascending resourceId</text>
+              <text x="122" y="206" font-size="11.5" fill="#4A4F5A">Crates and trash lock the player alone · Multiple locks follow resourceId order</text>
 
               <line x1="325" y1="220" x2="325" y2="238" stroke="#767B86" stroke-width="1.6"/>
               <polygon points="320,234 330,234 325,241" fill="#767B86"/>

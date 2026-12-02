@@ -121,7 +121,7 @@ undercooked/
 ### Phase 3 — Authoritative Kitchen Simulation & Recipes
 **Goal**: Implement the complete 12×8 kitchen engine, recipes, timed orders, dishwasher pool, and concurrency stress tests.
 - **Tasks**:
-  1. Implement `KitchenMap` (12×8 grid), `Station` (each with `BakeryLock(6)` and `resourceId`), `Player` (inventory + `resourceId`), `Item`, `Recipe` (4 recipes), and `Order`.
+  1. Implement `KitchenMap` (12×8 grid), `Station` with a `resourceId` and a `BakeryLock(6)` where applicable, `Player` (inventory + `resourceId`), `Item`, `Recipe` (4 recipes), and `Order`. Ingredient crates and the trash bin use the player's lock alone.
   2. Implement `OrderBoard` (Producer–Consumer `CountingSemaphore(5)` + atomic `BinarySemaphore` completion/expiry) and `PlatePool` (`CountingSemaphore` clean/dirty plate lifecycle).
   3. Implement the 4 explicit room worker threads: `GameTickThread` (20 Hz movement, collision, stove cook/burn timers, order expiry, snapshot enqueue), `OrderGeneratorThread`, `DishwasherThread`, and `RoomBroadcasterThread`.
   4. Implement `INTERACT` (grab/drop/plate/serve using `ResourceLocker.withOrderedLocks`) and `CHOP` mechanics.

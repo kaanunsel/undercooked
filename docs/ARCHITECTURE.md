@@ -28,7 +28,7 @@ flowchart TB
                 subgraph Room["Room Instance (1..4 Players, Bounded N=6 Thread Slots)"]
                     MON["RoomStateMonitor<br/>Java Monitor (wait/notifyAll)"]
                     RWL["ReadersWritersLock<br/>Writer-Fair Snapshot Guard"]
-                    MAP["KitchenMap 12x8 + Stations<br/>Per-Station BakeryLock +<br/>Ascending resourceId Lock Order"]
+                    MAP["KitchenMap 12x8 + Stations<br/>BakeryLock where applicable<br/>Ascending resourceId Lock Order"]
                     OB["OrderBoard (Cap=5)<br/>CountingSemaphore(emptySlots) +<br/>BinarySemaphore(orderMutex)"]
                     PP["PlatePool (Cap=4)<br/>CountingSemaphore(dirtyPlates) +<br/>BinarySemaphore(plateMutex)"]
                     BQ["BroadcastQueue (Cap=64)<br/>BoundedBuffer (Semaphores)"]
@@ -130,6 +130,8 @@ sequenceDiagram
 ## 3. Sequence Diagram 2 — Contested Station Grab & Deadlock-Free Ordered Locking
 
 Shows two chefs pressing `GRAB` on the exact same Stove `[S0]` holding a single `COOKED_PATTY`, protected by **Lamport's `BakeryLock`** and strict ascending **`resourceId` ordering** (`Player 0/1` < `Station 14`) to prevent item duplication and deadlock.
+
+Ingredient crates and the trash bin only change the player's held item. Those interactions acquire the player lock alone.
 
 ```mermaid
 sequenceDiagram

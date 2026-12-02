@@ -52,7 +52,7 @@ All primitives live in `server/src/undercooked/concurrency/` and mirror Vijay Ga
 - **Gameplay Trigger**: Chef 0 and Chef 1 both stand next to **Stove #1** (which holds 1 cooked burger patty) and tap `GRAB` at the same millisecond — or both try to drop raw ingredients onto **Chopping Board #0** simultaneously.
 - **Hazard**: Classic **Read-Modify-Write Race Condition** (`lecture2.pdf` p.11). Both threads read `station.item == COOKED_PATTY`, both assign it to their hands (item duplication!), or one overwrites the other's ingredient (lost update).
 - **CMPE 436 Solution**:
-  - Each kitchen station has its own **`BakeryLock(MAX_ROOM_THREADS)`** (Lamport's Bakery Algorithm, `lecture2.pdf` p.31–33).
+  - Each stove, chopping board, and counter has its own **`BakeryLock(MAX_THREAD_SLOTS)`** (Lamport's Bakery Algorithm, `lecture2.pdf` p.31–33).
   - Why `BakeryLock` is ideal here: Every room has a small, strictly bounded thread count (`MAX_ROOM_THREADS = 6`: player slots `0..3`, `GameTickThread = 4`, `DishwasherThread = 5`). Each thread has a fixed integer `threadSlotId` in `0..5`, directly solving Bakery's slide 38 caveat ("awkward for dynamic threads / large N").
   - Periodic ticket reset: when `releaseCS(i)` observes all `number[j] == 0`, tickets naturally restart from `1`, preventing integer overflow (`lecture2.pdf` p.32 callout).
 - **Properties**:
@@ -133,6 +133,7 @@ All primitives live in `server/src/undercooked/concurrency/` and mirror Vijay Ga
       - Player inventories: `0 .. 3`
       - Kitchen stations: `10 .. 49`
     - Helper `ResourceLocker.withOrderedLocks(int pid, Lockable a, Lockable b, Runnable action)` ALWAYS locks the smaller `resourceId` first, then the larger `resourceId`, and releases in reverse order inside `finally`.
+  - Ingredient crates create fresh items and trash only discards or empties held items. These interactions use `ResourceLocker.withLock()` for the player alone, so two chefs can use the same crate or bin without a shared station lock.
 - **Slide Ref**: `lecture3-semaphore-monitor.pdf` p.31, 33; `lecture4-1-deadlock.pdf` p.9, 15.
 - **Proof**: Since every edge in the Wait-For / Resource Allocation Graph points strictly from lower `resourceId` to higher `resourceId`, no directed cycle can exist → **Deadlock is structurally impossible**.
 
@@ -189,7 +190,7 @@ Level 0: RoomRegistry.registryMutex (BinarySemaphore)
            └─ NEVER holds any room/station/order lock inside
 Level 1: Room.rwLock (ReadersWritersLock) & Room.stateMonitor (Java Monitor)
            └─ Acquired before touching room entities
-Level 2: Entity Locks (Player 0..3, Station 10..49 — BakeryLock)
+Level 2: Entity Locks (Player 0..3, lock-bearing Station 10..49 — BakeryLock)
            └─ Multiple Level-2 locks ALWAYS acquired in strictly ascending resourceId order
 Level 3: OrderBoard.mutex (BinarySemaphore)
            └─ Atomic match/complete/expire only; NEVER calls blocking emptySlots.P() while held
@@ -234,6 +235,7 @@ All concurrency primitives, gameplay race conditions, and raw TCP networking are
 5. **`StationContentionTest`** (`server/src/undercooked/tests/StationContentionTest.java`) — **PASSED ✅**:
    - `4` chefs racing for `1` cooked patty on `Stove #0` across `400` rounds → strictly `1` pickup, zero duplication.
    - `PlatePool` + `DishwasherThread` across `160` served dishes → `cleanPlates == 4/4` conserved.
+   - A separate two-chef `Room.handleInteract()` check covered all five crates and the trash bin. Both chefs received distinct items from each crate. At the bin one chef emptied and kept a plate while the other discarded an ingredient.
 6. **`TcpLoadTest`** (`server/src/undercooked/tests/TcpLoadTest.java`) — **PASSED ✅**:
    - `8` concurrent raw TCP `Socket` clients across `2` rooms → lobby, start, concurrent `MOVE`/`INTERACT`/`CHOP`, monotonically ordered `STATE_SNAPSHOT`s, `0` leaked connections on disconnect.
    - In a separate OpenJDK 21 loopback check, `32` simultaneous TCP clients received distinct IDs from `p1` through `p32`.

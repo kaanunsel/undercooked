@@ -6,8 +6,8 @@ import undercooked.concurrency.ResourceLocker;
 import undercooked.net.MiniJson;
 
 /**
- * A shared kitchen station tile guarded by its own Lamport's BakeryLock
- * (CMPE 436 Scenario C2 & C6).
+ * A kitchen station tile. Ingredient crates and the trash bin affect only the
+ * player's inventory and have no station lock (CMPE 436 Scenarios C2 and C6).
  */
 public class Station implements ResourceLocker.LockableResource {
 
@@ -45,7 +45,7 @@ public class Station implements ResourceLocker.LockableResource {
         this.tileX = tileX;
         this.tileY = tileY;
         this.type = type;
-        this.lock = new BakeryLock(maxThreadSlots);
+        this.lock = isCrate() || type == Type.TRASH_BIN ? null : new BakeryLock(maxThreadSlots);
     }
 
     @Override
@@ -55,7 +55,14 @@ public class Station implements ResourceLocker.LockableResource {
 
     @Override
     public Lock getLock() {
+        if (lock == null) {
+            throw new IllegalStateException(type + " has no station lock");
+        }
         return lock;
+    }
+
+    boolean hasInteractionLock() {
+        return lock != null;
     }
 
     public int getTileX() {
