@@ -1,7 +1,7 @@
 # GAME_DESIGN.md — Undercooked Specification
 
 ## 1. Concept & Vision
-**Undercooked** is a 2D top-down cooperative multiplayer cooking game for 1–4 players on mobile (inspired by *Overcooked*, 2016). Players share a compact kitchen with limited chopping boards, stoves, clean plates, and a single serving window. They must coordinate in real time to fulfill timed customer orders before deadlines expire.
+**Undercooked** is a 2D top-down cooperative multiplayer cooking game for 1–4 players on mobile. Players share a compact kitchen with limited chopping boards, stoves, clean plates, and a single serving window. They must coordinate in real time to fulfill timed customer orders before deadlines expire.
 
 Every core game mechanic maps naturally to a **CMPE 436** concurrency problem on the plain-Java backend (see [CONCURRENCY.md](CONCURRENCY.md)).
 

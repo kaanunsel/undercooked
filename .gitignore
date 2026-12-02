@@ -3,6 +3,9 @@
 .idea/
 *.iml
 
+# Local Codex workflow skill
+/skills/system/run-workflow/SKILL.md
+
 # Java Server
 server/build/
 server/dist/
@@ -24,4 +27,5 @@ mobile/android/.gradle/
 mobile/android/app/build/
 mobile/android/build/
 mobile/android/local.properties
+/mobile/app-release.apk
 mobile/*.log

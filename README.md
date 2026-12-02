@@ -1,6 +1,6 @@
 # Undercooked — CMPE 436 Term Project
 
-A 2D multiplayer cooperative cooking game (inspired by *Overcooked*) built for **Boğaziçi University CMPE 436: Concurrent and Distributed Programming** (Fall 2026–2027).
+A 2D multiplayer cooperative cooking game built for **Boğaziçi University CMPE 436: Concurrent and Distributed Programming** (Fall 2026–2027).
 
 <p align="center">
   <img src="docs/images/gameplay.jpg" alt="Undercooked 2D multiplayer kitchen gameplay screenshot" width="100%" />

@@ -1,7 +1,7 @@
 # AGENTS.md — Undercooked (CMPE 436 Term Project)
 
 ## Core Motivation
-**Undercooked** is a 2D multiplayer cooperative cooking game (inspired by *Overcooked*) built for **Boğaziçi University CMPE 436: Concurrent and Distributed Programming** (Prof. Alper Şen, Fall 2026–2027).
+**Undercooked** is a 2D multiplayer cooperative cooking game built for **Boğaziçi University CMPE 436: Concurrent and Distributed Programming** (Prof. Alper Şen, Fall 2026–2027).
 
 The primary grading criterion is **genuine, textbook-faithful concurrent and distributed programming in plain Java** — not over-engineered infrastructure or auth. Every shared kitchen resource (stations, orders, plates, room state, client sockets) must visibly and verifiably apply concurrency primitives taught in class.
 
