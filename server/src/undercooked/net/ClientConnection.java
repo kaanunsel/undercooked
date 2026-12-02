@@ -7,14 +7,12 @@ import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
-import undercooked.concurrency.BinarySemaphore;
 import undercooked.game.Room;
 
 /**
  * Wraps a raw TCP client Socket (CMPE 436 lecture4-2.pdf).
- * Uses a per-connection BinarySemaphore (writeMutex) so concurrent writes from
- * ClientHandlerThread (direct replies) and RoomBroadcasterThread (room snapshots)
- * never interleave bytes on the TCP OutputStream.
+ * Writes each complete JSON line in one call to the shared BufferedWriter.
+ * Its internal lock keeps replies and room broadcasts from interleaving within a line.
  */
 public class ClientConnection {
 
@@ -22,7 +20,6 @@ public class ClientConnection {
     private final Socket socket;
     private final BufferedReader reader;
     private final BufferedWriter writer;
-    private final BinarySemaphore writeMutex = new BinarySemaphore(true);
 
     private volatile String playerName;
     private volatile Room currentRoom;
@@ -47,20 +44,13 @@ public class ClientConnection {
         if (!open) {
             return false;
         }
-        writeMutex.P();
         try {
-            if (!open) {
-                return false;
-            }
-            writer.write(jsonLine);
-            writer.write('\n');
+            writer.write(jsonLine + "\n");
             writer.flush();
             return true;
         } catch (IOException e) {
             close();
             return false;
-        } finally {
-            writeMutex.V();
         }
     }
 

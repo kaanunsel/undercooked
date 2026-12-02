@@ -111,7 +111,7 @@ undercooked/
 **Goal**: Stand up the explicit `ServerSocket` raw TCP server (`lecture4-2.pdf` pattern) and room lobby management.
 - **Tasks**:
   1. Implement `MiniJson` (compact plain-Java JSON object/array parser & serializer).
-  2. Implement `UndercookedServer` (`ServerSocket(6789)` accept loop spawning `new ClientHandlerThread(socket, server).start()`), `ClientConnection` (`BufferedReader.readLine()` + `OutputStream` guarded by per-socket `writeMutex`), `RoomRegistry` (guarded by `BinarySemaphore`), and `RoomStateMonitor` (Java Monitor).
+  2. Implement `UndercookedServer` (`ServerSocket(6789)` accept loop spawning `new ClientHandlerThread(conn, server).start()`), `ClientConnection` (`BufferedReader.readLine()` plus one `BufferedWriter.write(jsonLine + "\n")` and a `flush()` per message), `RoomRegistry` (guarded by `BinarySemaphore`), and `RoomStateMonitor` (Java Monitor).
   3. Support `HELLO`, `LIST_ROOMS`, `CREATE_ROOM`, `JOIN_ROOM`, `SET_READY`, `START_GAME`, `LEAVE_ROOM`, and graceful disconnect cleanup.
   4. Implement `TcpLoadTest` (plain Java `Socket` clients matching `lecture4-2.pdf` slides 45–46 creating/joining rooms concurrently).
 - **Exit Criteria**:

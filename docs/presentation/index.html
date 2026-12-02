@@ -1002,7 +1002,7 @@
   <div id="deck">
 
     <!-- ==================== SLIDE 01: TITLE ==================== -->
-    <section class="slide dark active" data-title="Undercooked — Title" data-notes="Introduce the project: Undercooked is a 2D real-time multiplayer cooperative cooking game built for CMPE 436. Highlight the core rule: zero Java frameworks and zero java.util.concurrent — every single lock, semaphore, bounded buffer, and monitor is hand-written in plain Java 21 following lecture slides.">
+    <section class="slide dark active" data-title="Undercooked — Title" data-notes="Introduce the project: Undercooked is a 2D real-time multiplayer cooperative cooking game built for CMPE 436. The game uses hand-written concurrency primitives in plain Java 21 with zero Java frameworks and zero java.util.concurrent usage in project code.">
       <div class="slide-top">
         <span class="kicker"><span class="dot"></span>BOĞAZİÇİ UNIVERSITY · CMPE 436</span>
         <span class="slide-ref">CONCURRENT &amp; DISTRIBUTED PROGRAMMING · FALL 2026–2027</span>
@@ -1292,7 +1292,7 @@
               <rect x="273" y="164" width="192" height="62" rx="5" fill="#FBECE9" stroke="#D94E3B" stroke-width="1.3"/>
               <text x="284" y="185" font-family="JetBrains Mono, monospace" font-size="11" font-weight="700" fill="#A83222">ClientHandlerThread ×N</text>
               <text x="284" y="201" font-size="10.5" fill="#4A4F5A">BufferedReader.readLine()</text>
-              <text x="284" y="216" font-family="JetBrains Mono, monospace" font-size="9.5" fill="#767B86">writeMutex (BinarySem)</text>
+              <text x="284" y="216" font-family="JetBrains Mono, monospace" font-size="9.5" fill="#767B86">BufferedWriter (JSON lines)</text>
 
               <line x1="465" y1="195" x2="490" y2="195" stroke="#14161A" stroke-width="1.5"/>
               <polygon points="486,191 486,199 493,195" fill="#14161A"/>
@@ -1396,7 +1396,7 @@
     </section>
 
     <!-- ==================== SLIDE 05: RAW TCP CONNECTION CODE ==================== -->
-    <section class="slide" data-title="Raw TCP: Server & Client Code" data-notes="Show the exact mutual TCP connection code on both sides! Left is our plain Java ServerSocket accept loop and ClientConnection BufferedReader/BufferedWriter; right is React Native react-native-tcp-socket with chunk buffering and newline splitting. Highlight why TCP is a byte stream, not message-framed, and how ClientConnection's writeMutex prevents interleaved JSON writes.">
+    <section class="slide" data-title="Raw TCP: Server & Client Code" data-notes="Show the Java ServerSocket accept loop and the React Native TCP client. ClientConnection writes each JSON message and its newline in one BufferedWriter call. The writer's own lock preserves complete lines when the handler and broadcaster share it. A flush can drain multiple complete lines.">
       <div class="slide-top">
         <span class="kicker teal"><span class="dot"></span>03 / NETWORKING — RAW TCP</span>
         <span class="slide-ref">CMPE 436 LECTURE 4-2 (SLIDES 45–50) · SERVER ↔ CLIENT</span>
@@ -1434,9 +1434,9 @@ reader = <span class="kw">new</span> <span class="ty">BufferedReader</span>(<spa
 writer = <span class="kw">new</span> <span class="ty">BufferedWriter</span>(<span class="kw">new</span> <span class="ty">OutputStreamWriter</span>(sock.<span class="fn">getOutputStream</span>(), UTF_8));
 
 <span class="kw">public boolean</span> <span class="fn">sendLine</span>(<span class="ty">String</span> jsonLine) {
-<span class="hl">  writeMutex.<span class="fn">P</span>(); <span class="cm">// Prevents interleaved bytes from Broadcaster &amp; Handler</span></span>
-  <span class="kw">try</span> { writer.<span class="fn">write</span>(jsonLine); writer.<span class="fn">write</span>(<span class="str">'\n'</span>); writer.<span class="fn">flush</span>(); <span class="kw">return true</span>; }
-  <span class="kw">finally</span> { writeMutex.<span class="fn">V</span>(); }
+  <span class="kw">if</span> (!open) <span class="kw">return false</span>;
+<span class="hl">  <span class="kw">try</span> { writer.<span class="fn">write</span>(jsonLine + <span class="str">"\n"</span>); writer.<span class="fn">flush</span>(); <span class="kw">return true</span>; }</span>
+  <span class="kw">catch</span> (<span class="ty">IOException</span> e) { <span class="fn">close</span>(); <span class="kw">return false</span>; }
 }</pre>
             </div>
           </div>
@@ -1673,7 +1673,7 @@ writer = <span class="kw">new</span> <span class="ty">BufferedWriter</span>(<spa
               <td><strong>C7</strong></td>
               <td>20 Hz Broadcast Fan-Out</td>
               <td>Slow socket stalls sim / torn JSON</td>
-              <td><code>BoundedBuffer&lt;String&gt;(64)</code> + <code>writeMutex</code></td>
+              <td><code>BoundedBuffer&lt;String&gt;(64)</code> + one write per JSON line</td>
               <td><code>lecture3</code> p.15–20</td>
             </tr>
             <tr>
@@ -2228,8 +2228,8 @@ writer = <span class="kw">new</span> <span class="ty">BufferedWriter</span>(<spa
               <rect x="20" y="394" width="610" height="60" rx="5" fill="#EFECE4" stroke="#14161A" stroke-width="1.5"/>
               <rect x="30" y="407" width="76" height="34" rx="4" fill="#14161A"/>
               <text x="68" y="429" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="12" font-weight="700" fill="#FFFFFF">LEVEL 5</text>
-              <text x="122" y="420" font-family="JetBrains Mono, monospace" font-size="13" font-weight="700" fill="#14161A">BroadcastQueue.mutex &amp; ClientConnection.writeMutex</text>
-              <text x="122" y="439" font-size="11.5" fill="#4A4F5A">Leaf locks — acquire ZERO other locks inside; called after gameplay locks release</text>
+              <text x="122" y="420" font-family="JetBrains Mono, monospace" font-size="13" font-weight="700" fill="#14161A">BroadcastQueue.mutex</text>
+              <text x="122" y="439" font-size="11.5" fill="#4A4F5A">Leaf lock acquired after gameplay locks release</text>
             </svg>
           </div>
 

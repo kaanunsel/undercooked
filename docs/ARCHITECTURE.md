@@ -20,8 +20,9 @@ flowchart TB
         subgraph VM["Single Compute Engine VM (e2-small, Ubuntu 24.04, JDK 21, systemd)"]
             subgraph Server["Plain Java TCP Server (Zero Frameworks, No j.u.c)"]
                 SS["UndercookedServer<br/>java.net.ServerSocket(6789)<br/>accept() Loop"]
-                CHT1["ClientHandlerThread #1<br/>BufferedReader.readLine() / OutputStream"]
+                CHT1["ClientHandlerThread #1<br/>BufferedReader.readLine()"]
                 CHT2["ClientHandlerThread #2..N<br/>Explicit java.lang.Thread per Socket"]
+                SEND["ClientConnection per Socket<br/>Shared BufferedWriter"]
                 REG["RoomRegistry<br/>Guarded by BinarySemaphore"]
 
                 subgraph Room["Room Instance (1..4 Players, Bounded N=6 Thread Slots)"]
@@ -67,8 +68,9 @@ flowchart TB
     T_TICK -->|"deposit(STATE_SNAPSHOT)"| BQ
 
     T_BC -->|"fetch()"| BQ
-    T_BC -->|"writeMutex.P() -> Socket.write()"| CHT1
-    T_BC -->|"writeMutex.P() -> Socket.write()"| CHT2
+    T_BC -->|"sendLine() broadcasts"| SEND
+    CHT1 -->|"sendLine() replies"| SEND
+    CHT2 -->|"sendLine() replies"| SEND
 ```
 
 ---
@@ -223,6 +225,8 @@ sequenceDiagram
 
 Shows how `GameTickThread` advances stove/order timers, captures a consistent world snapshot via `ReadersWritersLock`, and hands it off to `RoomBroadcasterThread` through `BoundedBuffer` so slow TCP sockets never block simulation.
 
+Direct replies and broadcasts share one `BufferedWriter` per connection. Each `sendLine()` writes the complete JSON line, including its newline, in one call protected by the writer's internal lock. A subsequent `flush()` can send several complete lines together.
+
 ```mermaid
 sequenceDiagram
     autonumber
@@ -232,7 +236,7 @@ sequenceDiagram
     participant RWL as ReadersWritersLock
     participant BQ as BroadcastQueue (BoundedBuffer)
     participant BC as RoomBroadcasterThread
-    participant SOCK as ClientConnections (writeMutex)
+    participant SOCK as ClientConnections (BufferedWriter)
 
     loop Every 50ms while Room == PLAYING
         TICK->>MAP: Advance stove cook/burn timers (per-station BakeryLock, slot=4)
@@ -246,7 +250,7 @@ sequenceDiagram
         BQ-->>BC: Wakes from filled.P()
         BC->>BQ: fetch() -> snapshotJson
         loop For each connected ClientConnection
-            BC->>SOCK: writeMutex.P() -> sendLine(snapshotJson) -> writeMutex.V()
+            BC->>SOCK: sendLine(snapshotJson) → write(full line) → flush()
         end
     end
 ```

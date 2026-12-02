@@ -8,7 +8,7 @@ A 2D multiplayer cooperative cooking game (inspired by *Overcooked*) built for *
 
 > *Real-time 1–4 player cooperative kitchen (12×8 top-down grid) rendered with React Native Skia — featuring a bounded timed order board, contested stoves & chopping boards, a finite 4-plate pool with an asynchronous dishwasher, and a plain-Java raw TCP backend with hand-rolled concurrency primitives.*
 
-- **Backend (`server/`)**: Plain Java 21 raw TCP server (`java.net.ServerSocket`, `\n`-delimited JSON, explicit `Thread` per connection, zero frameworks, zero `java.util.concurrent.*` — all locks, semaphores, bounded buffers, and monitors implemented from scratch following course lectures).
+- **Backend (`server/`)**: Plain Java 21 raw TCP server (`java.net.ServerSocket`, `\n`-delimited JSON, explicit `Thread` per connection, zero frameworks, and zero `java.util.concurrent.*` in project code). Game concurrency uses locks, semaphores, bounded buffers, and monitors implemented following the course lectures.
 - **Mobile Client (`mobile/`)**: Bare React Native (`@react-native-community/cli`, Android APK & iOS native builds) + TypeScript (`react-native-tcp-socket`, `@shopify/react-native-skia`, Reanimated, Gesture Handler, Zustand, React Navigation, `react-native-sound`).
 - **Infrastructure (`infra/terraform/`)**: Single GCP Compute Engine VM managed via Terraform (`project-72f15835-9e20-4691-877`).
 

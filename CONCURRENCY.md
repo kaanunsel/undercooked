@@ -139,11 +139,12 @@ All primitives live in `server/src/undercooked/concurrency/` and mirror Vijay Ga
 
 ### Scenario C7 — Event Broadcast Pipeline (Multi-Producer Single-Consumer `BoundedBuffer`)
 - **Gameplay Trigger**: Up to 4 `ClientHandlerThread`s + `GameTickThread` + `OrderGeneratorThread` + `DishwasherThread` all generate outbound messages (state snapshots, chop sound triggers, order alerts, score popups) that must be sent over TCP sockets to every player in the room.
-- **Hazard**: Writing directly to slow mobile TCP sockets from inside a station or order critical section stalls game simulation for all other players; unsynchronized concurrent writes to the same `Socket.getOutputStream()` corrupt framed messages (interleaved JSON bytes).
+- **Hazard**: Writing to slow mobile TCP sockets inside a station or order critical section can stall game simulation. Splitting a JSON message and its newline across writes lets another sender insert text between them.
 - **CMPE 436 Solution**:
   - Each room owns a `BoundedBuffer<String> broadcastQueue` (capacity `64`) built with our custom `CountingSemaphore` (`emptySlots`, `filledSlots`) + `BinarySemaphore` (`mutex`), strictly using Attempt 2 ordering (`lecture3` p.18).
   - Game threads produce serialized JSON lines into `broadcastQueue.deposit(msg)` **after** releasing gameplay locks.
-  - A dedicated `RoomBroadcasterThread` blocks on `broadcastQueue.fetch()` and writes sequentially to each connected client's output stream (each `ClientConnection` also guards its own `OutputStream` with a `BinarySemaphore writeMutex` so direct error/pong replies never interleave with room broadcasts).
+  - A dedicated `RoomBroadcasterThread` blocks on `broadcastQueue.fetch()` and calls `ClientConnection.sendLine()` for each connected client. Direct replies use the same method.
+  - Each connection shares one `BufferedWriter`. OpenJDK 21 holds the writer's internal lock for the entire `write(jsonLine + "\n")` call, so concurrent senders preserve complete JSON lines. The following `flush()` locks separately and can drain multiple complete lines in write order.
 - **Slide Ref**: `lecture3-semaphore-monitor.pdf` p.14–20, 61.
 
 ---
@@ -184,7 +185,7 @@ To guarantee **zero deadlocks across the entire backend**, every thread MUST res
 
 ```text
 Level 0: RoomRegistry.registryMutex (BinarySemaphore)
-           └─ NEVER holds any room/station/order/socket lock inside
+           └─ NEVER holds any room/station/order lock inside
 Level 1: Room.rwLock (ReadersWritersLock) & Room.stateMonitor (Java Monitor)
            └─ Acquired before touching room entities
 Level 2: Entity Locks (Player 0..3, Station 10..49 — BakeryLock)
@@ -193,14 +194,15 @@ Level 3: OrderBoard.mutex (BinarySemaphore)
            └─ Atomic match/complete/expire only; NEVER calls blocking emptySlots.P() while held
 Level 4: PlatePool.mutex (BinarySemaphore)
            └─ Non-blocking plate count update; NEVER calls blocking dirtyPlates.P() while held
-Level 5: BroadcastQueue.mutex (BinarySemaphore) & ClientConnection.writeMutex (BinarySemaphore)
-           └─ Leaf locks — NEVER acquire any other lock inside
+Level 5: BroadcastQueue.mutex (BinarySemaphore)
+           └─ Leaf lock — NEVER acquires any other application lock inside
 ```
 
 **Critical Non-Blocking Rule for Blocking Semaphores**:
 - `OrderBoard.emptySlots.P()` is called **only** by `OrderGeneratorThread` when holding **zero** other locks.
 - `PlatePool.dirtyPlates.P()` is called **only** by `DishwasherThread` when holding **zero** other locks.
 - `BroadcastQueue.filledSlots.P()` is called **only** by `RoomBroadcasterThread` when holding **zero** other locks.
+- Socket writes run outside the gameplay lock hierarchy. `ClientConnection` uses the JDK writer's internal synchronization for each complete line.
 - Player `ClientHandlerThread`s NEVER block on condition semaphores; they execute bounded critical sections and return immediately.
 
 Because the lock acquisition graph is a strict DAG (acyclic), **Circular Wait is impossible**, proving system-wide deadlock freedom.
@@ -233,3 +235,4 @@ All concurrency primitives, gameplay race conditions, and raw TCP networking are
    - `PlatePool` + `DishwasherThread` across `160` served dishes → `cleanPlates == 4/4` conserved.
 6. **`TcpLoadTest`** (`server/src/undercooked/tests/TcpLoadTest.java`) — **PASSED ✅**:
    - `8` concurrent raw TCP `Socket` clients across `2` rooms → lobby, start, concurrent `MOVE`/`INTERACT`/`CHOP`, monotonically ordered `STATE_SNAPSHOT`s, `0` leaked connections on disconnect.
+   - A separate OpenJDK 21 loopback check had two threads call `sendLine()` on the same connection. All `4,000` JSON lines arrived intact and in per-sender order, including UTF-8 payloads larger than the writer buffer.
