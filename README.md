@@ -85,4 +85,4 @@ Device Hub can install `mobile/ios/build/device/Build/Products/Release-iphoneos/
 - [CONCURRENCY.md](CONCURRENCY.md) — Detailed register of all concurrency scenarios, CMPE 436 primitive mappings, deadlock-freedom proof, and verified stress tests.
 - [EXECUTION_PLAN.md](EXECUTION_PLAN.md) — Monorepo structure and phased implementation roadmap.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — Overall architecture and Mermaid sequence diagrams.
-- [docs/presentation/index.html](docs/presentation/index.html) ([PDF](docs/presentation/undercooked-cmpe436-slides.pdf)) — CMPE 436 classroom presentation deck (game overview, raw TCP server/client code, hand-rolled concurrency deep dive, deadlock-freedom proof, and stress test results).
+- [docs/presentation/index-v3.html](docs/presentation/index-v3.html) ([PDF](docs/presentation/presentation.pdf)) — CMPE 436 classroom presentation deck (game overview, raw TCP server/client code, hand-rolled concurrency deep dive, deadlock-freedom proof, and stress test results).
